@@ -15,5 +15,5 @@ def look(argv: list[str]) -> str:
     try:
         done = subprocess.run(argv, capture_output=True, check=False, text=True)
     except OSError as exc:
-        raise LuksUnlockError(f"{argv[0]} is not installed.") from exc
+        raise LuksUnlockError(f"{argv[0]} is missing on this host.") from exc
     return done.stdout

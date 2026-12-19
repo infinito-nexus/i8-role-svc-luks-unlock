@@ -1,7 +1,6 @@
 import json
 import selectors
 import socket
-import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,15 +19,6 @@ from luks_unlock.watcher import (
     state,
 )
 
-JOURNAL_ARGV = [
-    "journalctl",
-    "--follow",
-    "--lines=0",
-    "--output=json",
-    "_TRANSPORT=kernel",
-    "+",
-    "SYSLOG_IDENTIFIER=tangd",
-]
 READ_TIMEOUT = 10
 
 
@@ -119,7 +109,7 @@ def run(ctx: dispatch.Context, runner: Runner) -> None:
     selector = selectors.DefaultSelector()
     for listener in listeners(ctx):
         selector.register(listener.sock, selectors.EVENT_READ, listener)
-    follower = subprocess.Popen(JOURNAL_ARGV, stdout=subprocess.PIPE)
+    follower = journal.follow()
     selector.register(follower.stdout, selectors.EVENT_READ, None)
     while follower.poll() is None:
         for key, _ in selector.select():
