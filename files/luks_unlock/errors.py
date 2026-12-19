@@ -1,0 +1,2 @@
+class LuksUnlockError(Exception):
+    pass

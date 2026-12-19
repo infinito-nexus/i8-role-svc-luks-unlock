@@ -1,0 +1,3 @@
+DataDirectory {{ [LUKS_UNLOCK_TOR_CLIENT_DIR, 'data'] | path_join }}
+SocksPort 127.0.0.1:{{ LUKS_UNLOCK_TOR_SOCKS_PORT }}
+ClientOnionAuthDir {{ LUKS_UNLOCK_TOR_AUTH_DIR }}

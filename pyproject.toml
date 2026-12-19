@@ -1,0 +1,32 @@
+[project]
+name = "i8-role-svc-luks-unlock"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["files", "filter_plugins"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "T201",
+    "S603",
+    "S607",
+    "D1",
+    "D203",
+    "D213",
+    "COM812",
+    "TRY003",
+    "EM101",
+    "EM102",
+    "CPY001",
+    "FBT001",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "ANN", "PLR2004", "ARG", "SLF001"]

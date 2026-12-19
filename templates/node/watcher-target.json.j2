@@ -1,0 +1,7 @@
+{% set target = {'transport': luks_unlock_target.transport,
+                 'host': luks_unlock_target.host,
+                 'port': luks_unlock_target.port | int} %}
+{% if luks_unlock_target.transport == 'tor' %}
+{% set target = target | combine({'socks_port': luks_unlock_target.socks_port | int}) %}
+{% endif %}
+{{ target | to_nice_json }}

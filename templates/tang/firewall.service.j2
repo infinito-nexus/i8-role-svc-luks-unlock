@@ -1,0 +1,13 @@
+[Unit]
+Description=LUKS unlock release-window firewall, closed for every server by default
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f {{ LUKS_UNLOCK_NFT_FILE }}
+ExecStop=/usr/sbin/nft delete table inet luks_unlock
+
+[Install]
+WantedBy=multi-user.target

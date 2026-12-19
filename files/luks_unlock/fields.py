@@ -1,0 +1,73 @@
+import ipaddress
+import re
+
+from luks_unlock.errors import LuksUnlockError
+
+NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
+MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
+
+
+def mapping(data: object, where: str) -> dict:
+    if not isinstance(data, dict):
+        raise LuksUnlockError(f"Key {where} must be a mapping.")
+    return data
+
+
+def require(data: dict, key: str, where: str) -> object:
+    if key not in mapping(data, where) or data[key] is None:
+        raise LuksUnlockError(f"Missing key {where}.{key}.")
+    return data[key]
+
+
+def integer(data: dict, key: str, where: str) -> int:
+    value = require(data, key, where)
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise LuksUnlockError(f"Key {where}.{key} must be a positive integer.")
+    return value
+
+
+def text(data: dict, key: str, where: str) -> str:
+    value = require(data, key, where)
+    if not isinstance(value, str) or not value.strip():
+        raise LuksUnlockError(f"Key {where}.{key} must be a non-empty string.")
+    return value.strip()
+
+
+def flag(data: dict, key: str, where: str) -> bool:
+    value = require(data, key, where)
+    if not isinstance(value, bool):
+        raise LuksUnlockError(f"Key {where}.{key} must be true or false.")
+    return value
+
+
+def ipv4(data: dict, key: str, where: str) -> str:
+    value = text(data, key, where)
+    try:
+        return str(ipaddress.IPv4Address(value))
+    except ValueError as exc:
+        raise LuksUnlockError(
+            f"Key {where}.{key} must be a literal IPv4 address, got {value!r}."
+        ) from exc
+
+
+def choice(data: dict, key: str, where: str, allowed: tuple[str, ...]) -> str:
+    value = text(data, key, where)
+    if value not in allowed:
+        raise LuksUnlockError(f"Key {where}.{key} must be one of {list(allowed)}.")
+    return value
+
+
+def mac(data: dict, key: str, where: str) -> str:
+    value = text(data, key, where).lower()
+    if not MAC.fullmatch(value):
+        raise LuksUnlockError(f"Key {where}.{key} must be a MAC address.")
+    return value
+
+
+def name(value: str, where: str) -> str:
+    if not NAME.fullmatch(value):
+        raise LuksUnlockError(
+            f"Inventory name {where}.{value} must match {NAME.pattern}, "
+            "because it names systemd units and nftables log prefixes."
+        )
+    return value

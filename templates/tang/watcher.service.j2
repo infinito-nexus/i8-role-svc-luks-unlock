@@ -1,0 +1,12 @@
+[Unit]
+Description=LUKS unlock watcher: release windows, alarms, watcher channel
+Requires=luks-unlock-firewall.service luks-unlock-wg.service
+After=luks-unlock-firewall.service luks-unlock-wg.service
+
+[Service]
+ExecStart={{ LUKS_UNLOCK_CLI }} watch --settings {{ LUKS_UNLOCK_SETTINGS_FILE }} --state {{ LUKS_UNLOCK_STATE_FILE }}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,37 @@
+---
+- name: "📥 Read the Tang host's WireGuard public key"
+  ansible.builtin.slurp:
+    src: "{{ LUKS_UNLOCK_TANG_PUBLIC_FILE }}"
+  delegate_to: "{{ LUKS_UNLOCK_TANG_HOST }}"
+  register: luks_unlock_tang_public_file
+
+- name: "📄 Render the single peer of this node: the Tang host"
+  ansible.builtin.template:
+    src: node/tang-peer.conf.j2
+    dest: "{{ LUKS_UNLOCK_WG_PEERS }}"
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    luks_unlock_tang_public: "{{ luks_unlock_tang_public_file.content | b64decode | trim }}"
+
+- name: "🔗 Bring this node's WireGuard interface up"
+  ansible.builtin.include_tasks: wireguard.yml
+  vars:
+    wg_credential: ""
+    wg_key: "{{ luks_unlock_wg_key }}"
+    wg_address: "{{ luks_unlock_wg_address }}"
+    wg_listen_port: 0
+
+- name: "📄 Point the sender at the watcher over WireGuard"
+  ansible.builtin.template:
+    src: node/watcher-target.json.j2
+    dest: "{{ LUKS_UNLOCK_WATCHER_TARGET }}"
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    luks_unlock_target:
+      transport: wireguard
+      host: "{{ luks_unlock_settings.tang.address }}"
+      port: "{{ luks_unlock_settings.tang.watcher_port }}"

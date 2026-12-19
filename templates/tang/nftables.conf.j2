@@ -1,0 +1,26 @@
+table inet luks_unlock
+delete table inet luks_unlock
+
+table inet luks_unlock {
+    set {{ ruleset.set }} {
+        type ipv4_addr . inet_service
+    }
+
+    chain input {
+        type filter hook input priority filter - 10; policy accept;
+{% for server in ruleset.servers %}
+{% for peer in server.peers %}
+        ip saddr {{ peer.address }} meta l4proto != tcp drop
+        ip saddr {{ peer.address }} tcp dport != {{ peer.port }} drop
+{% endfor %}
+{% endfor %}
+{% for probe in ruleset.probes %}
+        ip saddr {{ probe.address }} meta l4proto != tcp drop
+        ip saddr {{ probe.address }} tcp dport != { {{ probe.ports | join(', ') }} } drop
+{% endfor %}
+{% for server in ruleset.servers %}
+        tcp dport {{ server.tang_port }} ip saddr . tcp dport @{{ ruleset.set }} accept
+        tcp dport {{ server.tang_port }} log prefix "{{ server.log_prefix }}" drop
+{% endfor %}
+    }
+}

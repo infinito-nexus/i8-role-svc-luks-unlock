@@ -1,0 +1,3 @@
+{{ {'servers': LUKS_UNLOCK_SITE_SERVERS
+     | map('extract', luks_unlock_settings.servers)
+     | map('luks_unlock_probe_entry') | list} | to_nice_json }}

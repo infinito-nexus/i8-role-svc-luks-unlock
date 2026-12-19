@@ -1,0 +1,64 @@
+import pytest
+from luks_unlock import settings as settings_module
+from luks_unlock.errors import LuksUnlockError
+
+
+@pytest.mark.parametrize(
+    ("path", "key"),
+    [
+        (("tang",), "services.luks-unlock.tang"),
+        (("tang", "tpm2"), "services.luks-unlock.tang.tpm2"),
+        (("alarm_target",), "services.luks-unlock.alarm_target"),
+        (("servers", "alpha", "mac"), "services.luks-unlock.servers.alpha.mac"),
+        (
+            ("servers", "alpha", "dropbear_host_key"),
+            "services.luks-unlock.servers.alpha.dropbear_host_key",
+        ),
+        (("servers", "alpha", "lost"), "services.luks-unlock.servers.alpha.lost"),
+        (
+            ("servers", "alpha", "wireguard", "watcher_address"),
+            "services.luks-unlock.servers.alpha.wireguard.watcher_address",
+        ),
+        (("servers", "beta", "tor"), "services.luks-unlock.servers.beta.tor"),
+        (("probes", "home", "endpoint"), "services.luks-unlock.probes.home.endpoint"),
+        (
+            ("probes", "home", "watcher_public_key"),
+            "services.luks-unlock.probes.home.watcher_public_key",
+        ),
+    ],
+)
+def test_missing_setting_fails_naming_the_key(raw, path, key):
+    parent = raw
+    for part in path[:-1]:
+        parent = parent[part]
+    del parent[path[-1]]
+    with pytest.raises(LuksUnlockError, match=key.replace(".", r"\.")):
+        settings_module.parse(raw)
+
+
+@pytest.mark.parametrize("field", ["window_minutes", "grace_minutes"])
+def test_retry_not_shorter_than_window_and_grace_is_refused(raw, field):
+    raw["servers"]["alpha"][field] = 1
+    raw["servers"]["alpha"]["retry_seconds"] = 60
+    with pytest.raises(LuksUnlockError) as caught:
+        settings_module.parse(raw)
+    message = str(caught.value)
+    assert "alpha" in message
+    assert "retry_seconds 60" in message
+
+
+def test_site_must_name_a_probe(raw):
+    raw["servers"]["alpha"]["site"] = "elsewhere"
+    with pytest.raises(LuksUnlockError, match="elsewhere"):
+        settings_module.parse(raw)
+
+
+def test_shared_tang_port_is_refused(raw):
+    raw["servers"]["beta"]["tang_port"] = 7501
+    with pytest.raises(LuksUnlockError, match="7501"):
+        settings_module.parse(raw)
+
+
+def test_complete_inventory_parses(settings):
+    assert settings.servers["alpha"].mac == "aa:bb:cc:dd:ee:01"
+    assert settings.servers["beta"].watcher_port == 7402

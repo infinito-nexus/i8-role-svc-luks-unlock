@@ -1,0 +1,71 @@
+---
+- name: "🔑 Keep the probe's own watcher key"
+  ansible.builtin.command:
+    argv:
+      - "{{ LUKS_UNLOCK_CLI }}"
+      - watcher-key
+      - --dir
+      - "{{ LUKS_UNLOCK_WATCHER_KEY_DIR }}"
+      - --transport
+      - wireguard
+  register: luks_unlock_probe_key
+  changed_when: false
+
+- name: "🛑 Fail when the inventory pins another probe watcher key"
+  ansible.builtin.fail:
+    msg: >-
+      Inventory key services.luks-unlock.probes.{{ inventory_hostname }}.watcher_public_key
+      is {{ luks_unlock_probe.watcher_public_key }}, but this probe's key is
+      {{ luks_unlock_probe_key.stdout }}. Set the inventory to the probe's key.
+  when: luks_unlock_probe_key.stdout != luks_unlock_probe.watcher_public_key
+  vars:
+    luks_unlock_probe: "{{ luks_unlock_settings.probes[inventory_hostname] }}"
+
+- name: "🔗 Reach the watcher over the probe's own WireGuard peer"
+  ansible.builtin.include_tasks: node_wireguard.yml
+  vars:
+    luks_unlock_wg_address: "{{ luks_unlock_settings.probes[inventory_hostname].tunnel_address }}"
+    luks_unlock_wg_key: "{{ [LUKS_UNLOCK_WATCHER_KEY_DIR, 'wireguard.key'] | path_join }}"
+
+- name: "📄 Render one relay per server of this site"
+  ansible.builtin.template:
+    src: "node/relay.{{ relay.0 }}.j2"
+    dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-relay-' ~ relay.1 ~ '.' ~ relay.0] | path_join }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ ['socket', 'service'] | product(LUKS_UNLOCK_SITE_SERVERS) | list }}"
+  loop_control:
+    loop_var: relay
+  vars:
+    probe: "{{ luks_unlock_settings.probes[inventory_hostname] }}"
+    server: "{{ luks_unlock_settings.servers[relay.1] }}"
+
+- name: "📄 Render the presence report config, service and timer"
+  ansible.builtin.template:
+    src: "node/{{ unit.src }}"
+    dest: "{{ unit.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - src: probe.json.j2
+      dest: "{{ LUKS_UNLOCK_PROBE_CONFIG }}"
+    - src: probe/report.service.j2
+      dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-probe-report.service'] | path_join }}"
+    - src: probe/report.timer.j2
+      dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-probe-report.timer'] | path_join }}"
+  loop_control:
+    loop_var: unit
+
+- name: "🚿 Start every relay socket and the presence report timer"
+  ansible.builtin.systemd_service:
+    name: "{{ unit }}"
+    state: restarted
+    enabled: true
+    daemon_reload: true
+  loop: >-
+    {{ LUKS_UNLOCK_SITE_SERVERS | map('regex_replace', '^(.*)$', 'luks-unlock-relay-\1.socket')
+       | list + ['luks-unlock-probe-report.timer'] }}
+  loop_control:
+    loop_var: unit

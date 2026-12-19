@@ -1,0 +1,12 @@
+[Unit]
+Description=Tang of LUKS unlock server {{ server.name }}
+
+[Service]
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+DynamicUser=yes
+{% for path in credentials %}
+LoadCredentialEncrypted={{ path | basename | regex_replace('\.cred$', '') }}:{{ path }}
+{% endfor %}
+ExecStart={{ LUKS_UNLOCK_TANGD }} %d

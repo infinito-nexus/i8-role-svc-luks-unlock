@@ -1,0 +1,6 @@
+[Unit]
+Description=Forward the site LAN relay of {{ server.name }} to its Tang instance over WireGuard
+
+[Service]
+DynamicUser=yes
+ExecStart={{ LUKS_UNLOCK_SOCKET_PROXY }} {{ luks_unlock_settings.tang.address }}:{{ server.tang_port }}

@@ -1,0 +1,9 @@
+DataDirectory {{ [LUKS_UNLOCK_TOR_DIR, 'data'] | path_join }}
+SocksPort 0
+{% for name in LUKS_UNLOCK_TOR_SERVERS %}
+{% set server = luks_unlock_settings.servers[name] %}
+HiddenServiceDir {{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ name ~ '-tang'] | path_join }}
+HiddenServicePort {{ server.tang_port }} {{ luks_unlock_settings.tang.address }}:{{ server.tang_port }}
+HiddenServiceDir {{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ name ~ '-watcher'] | path_join }}
+HiddenServicePort {{ luks_unlock_settings.tang.watcher_port }} 127.0.0.1:{{ server.watcher_port }}
+{% endfor %}

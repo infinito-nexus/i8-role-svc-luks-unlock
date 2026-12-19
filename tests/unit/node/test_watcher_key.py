@@ -1,0 +1,38 @@
+import stat
+
+import pytest
+from luks_unlock.errors import LuksUnlockError
+from luks_unlock.node import watcher_key
+
+from tests.unit.conftest import FakeRunner
+
+
+def test_key_is_generated_once_and_private_to_root(tmp_path, runner):
+    public = watcher_key.ensure(tmp_path / "w", "wireguard", runner)
+    again = FakeRunner()
+    assert watcher_key.ensure(tmp_path / "w", "wireguard", again) == public
+    assert again.calls == []
+    key = tmp_path / "w" / "wireguard.key"
+    assert stat.S_IMODE(key.stat().st_mode) == 0o600
+
+
+def test_rotation_generates_a_new_key(tmp_path, runner):
+    watcher_key.ensure(tmp_path / "w", "tor", runner)
+    rotated = FakeRunner()
+    watcher_key.rotate(tmp_path / "w", "tor", rotated)
+    assert rotated.commands("openssl", "genpkey")
+
+
+def test_tor_auth_file_binds_the_key_to_the_watcher_onion(tmp_path, runner):
+    watcher_key.ensure(tmp_path / "w", "tor", runner)
+    target = tmp_path / "auth" / "watcher.auth_private"
+    watcher_key.tor_auth(tmp_path / "w", "ABC234.onion", target)
+    label, _, secret = target.read_text().strip().partition(":")
+    assert label == "abc234"
+    assert secret.startswith("descriptor:x25519:")
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+def test_tor_auth_without_key_fails(tmp_path):
+    with pytest.raises(LuksUnlockError, match=r"tor\.key"):
+        watcher_key.tor_auth(tmp_path, "abc.onion", tmp_path / "x")

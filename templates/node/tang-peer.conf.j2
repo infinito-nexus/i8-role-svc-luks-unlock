@@ -1,0 +1,5 @@
+[Peer]
+PublicKey = {{ luks_unlock_tang_public }}
+AllowedIPs = {{ luks_unlock_settings.tang.address }}/32
+Endpoint = {{ luks_unlock_settings.tang.endpoint }}
+PersistentKeepalive = 25

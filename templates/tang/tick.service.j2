@@ -1,0 +1,8 @@
+[Unit]
+Description=Close expired LUKS unlock release windows
+After=luks-unlock-firewall.service
+Requires=luks-unlock-firewall.service
+
+[Service]
+Type=oneshot
+ExecStart={{ LUKS_UNLOCK_CLI }} tick --settings {{ LUKS_UNLOCK_SETTINGS_FILE }} --state {{ LUKS_UNLOCK_STATE_FILE }}

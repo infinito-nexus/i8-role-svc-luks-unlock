@@ -1,0 +1,7 @@
+---
+profile: min
+
+exclude_paths:
+  - .claude/
+  - tests/
+  - files/

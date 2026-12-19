@@ -1,0 +1,79 @@
+---
+- name: "👤 Create the {{ LUKS_UNLOCK_TOR_USER }} system user"
+  ansible.builtin.user:
+    name: "{{ LUKS_UNLOCK_TOR_USER }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: "📁 Create the Tor data directories"
+  ansible.builtin.file:
+    path: "{{ directory }}"
+    state: directory
+    owner: "{{ LUKS_UNLOCK_TOR_USER }}"
+    group: "{{ LUKS_UNLOCK_TOR_USER }}"
+    mode: "0700"
+  loop:
+    - "{{ LUKS_UNLOCK_TOR_DIR }}"
+    - "{{ [LUKS_UNLOCK_TOR_DIR, 'data'] | path_join }}"
+  loop_control:
+    loop_var: directory
+
+- name: "📁 Create one Tang and one watcher onion directory per Tor server"
+  ansible.builtin.file:
+    path: "{{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ onion.0 ~ '-' ~ onion.1, 'authorized_clients'] | path_join }}"
+    state: directory
+    owner: "{{ LUKS_UNLOCK_TOR_USER }}"
+    group: "{{ LUKS_UNLOCK_TOR_USER }}"
+    mode: "0700"
+  loop: "{{ LUKS_UNLOCK_TOR_SERVERS | product(['tang', 'watcher']) | list }}"
+  loop_control:
+    loop_var: onion
+
+- name: "🔐 Make each server's keys the only client authorization of its onions"
+  ansible.builtin.copy:
+    src: "{{ [LUKS_UNLOCK_PUBLIC_DIR, 'tor', onion.0, onion.1.src] | path_join }}"
+    dest: "{{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ onion.0 ~ '-' ~ onion.1.dir, 'authorized_clients', 'client.auth'] | path_join }}"
+    remote_src: true
+    owner: "{{ LUKS_UNLOCK_TOR_USER }}"
+    group: "{{ LUKS_UNLOCK_TOR_USER }}"
+    mode: "0600"
+  loop: >-
+    {{ LUKS_UNLOCK_TOR_SERVERS
+       | product([{'src': 'transport.auth', 'dir': 'tang'},
+                  {'src': 'watcher.auth', 'dir': 'watcher'}]) | list }}
+  loop_control:
+    loop_var: onion
+
+- name: "📄 Render the Tang host torrc and its unit"
+  ansible.builtin.template:
+    src: "{{ unit.src }}"
+    dest: "{{ unit.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - src: tang/torrc.j2
+      dest: "{{ [LUKS_UNLOCK_TOR_DIR, 'torrc'] | path_join }}"
+    - src: tor.service.j2
+      dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-tor.service'] | path_join }}"
+  loop_control:
+    loop_var: unit
+  vars:
+    tor_name: onion services
+    tor_config: "{{ [LUKS_UNLOCK_TOR_DIR, 'torrc'] | path_join }}"
+
+- name: "🚿 Start the onion services"
+  ansible.builtin.systemd_service:
+    name: luks-unlock-tor.service
+    state: restarted
+    enabled: true
+    daemon_reload: true
+
+- name: "⏳ Wait for every onion hostname"
+  ansible.builtin.wait_for:
+    path: "{{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ onion.0 ~ '-' ~ onion.1, 'hostname'] | path_join }}"
+    timeout: 120
+  loop: "{{ LUKS_UNLOCK_TOR_SERVERS | product(['tang', 'watcher']) | list }}"
+  loop_control:
+    loop_var: onion

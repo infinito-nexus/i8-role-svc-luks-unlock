@@ -1,0 +1,43 @@
+---
+luks-unlock-tang:
+  Archlinux:
+    - jose
+    - nftables
+    - openssl
+    - python
+    - tang
+    - tor
+    - wireguard-tools
+  Debian:
+    - jose
+    - nftables
+    - openssl
+    - python3
+    - tang
+    - tor
+    - wireguard-tools
+  batch: false
+luks-unlock-probe:
+  Archlinux:
+    - iproute2
+    - openssh
+    - python
+    - wireguard-tools
+  Debian:
+    - iproute2
+    - openssh-client
+    - python3
+    - wireguard-tools
+  batch: false
+luks-unlock-server:
+  Archlinux:
+    - openssl
+    - python
+    - tor
+    - wireguard-tools
+  Debian:
+    - openssl
+    - python3
+    - tor
+    - wireguard-tools
+  batch: false

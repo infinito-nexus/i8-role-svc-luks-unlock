@@ -1,0 +1,56 @@
+---
+- name: "🧱 Render the closed-by-default firewall"
+  ansible.builtin.template:
+    src: tang/nftables.conf.j2
+    dest: "{{ LUKS_UNLOCK_NFT_FILE }}"
+    owner: root
+    group: root
+    mode: "0600"
+    validate: "nft -c -f %s"
+  vars:
+    ruleset: "{{ LUKS_UNLOCK_SETTINGS_RAW | luks_unlock_rules }}"
+
+- name: "📄 Render the firewall, watcher, tick service and timer units"
+  ansible.builtin.template:
+    src: "tang/{{ unit }}.j2"
+    dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-' ~ unit] | path_join }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - firewall.service
+    - watcher.service
+    - tick.service
+    - tick.timer
+  loop_control:
+    loop_var: unit
+
+- name: "🚿 Load the firewall, start the watcher and the window timer"
+  ansible.builtin.systemd_service:
+    name: "luks-unlock-{{ unit }}"
+    state: restarted
+    enabled: true
+    daemon_reload: true
+  loop:
+    - firewall.service
+    - watcher.service
+    - tick.timer
+  loop_control:
+    loop_var: unit
+
+- name: "📤 Export each active server's transport config and Tang advertisement"
+  ansible.builtin.command:
+    argv: >-
+      {{ [LUKS_UNLOCK_CLI, 'export'] + LUKS_UNLOCK_PATHS_ARGV
+         + ['--out', LUKS_UNLOCK_EXPORT_DIR, '--onions', LUKS_UNLOCK_TOR_DIR,
+            '--tangd', LUKS_UNLOCK_TANGD] }}
+  register: luks_unlock_export
+  changed_when: (luks_unlock_export.stdout | from_json).changed | length > 0
+
+- name: "📣 List the servers whose transport config changed"
+  ansible.builtin.debug:
+    msg: >-
+      Transport config changed for {{ (luks_unlock_export.stdout | from_json).changed | join(', ') }}.
+      Copy {{ LUKS_UNLOCK_EXPORT_DIR }}/<server>.transport.json and .adv.jws over SSH
+      and run lim --type boot-update on each.
+  when: (luks_unlock_export.stdout | from_json).changed | length > 0

@@ -1,0 +1,83 @@
+---
+- name: "📁 Create the directory of {{ LUKS_UNLOCK_WATCHER_SEND }}"
+  ansible.builtin.file:
+    path: "{{ LUKS_UNLOCK_WATCHER_SEND | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: "📄 Install the reboot announcer and {{ LUKS_UNLOCK_WATCHER_SEND }}"
+  ansible.builtin.copy:
+    src: "{{ script.src }}"
+    dest: "{{ script.dest }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - src: watcher-send.sh
+      dest: "{{ LUKS_UNLOCK_WATCHER_SEND }}"
+    - src: announce-reboot.sh
+      dest: "{{ LUKS_UNLOCK_ANNOUNCE }}"
+  loop_control:
+    loop_var: script
+
+- name: "🔑 Keep this server's own watcher key in its encrypted root"
+  ansible.builtin.command:
+    argv:
+      - "{{ LUKS_UNLOCK_CLI }}"
+      - watcher-key
+      - --dir
+      - "{{ LUKS_UNLOCK_WATCHER_KEY_DIR }}"
+      - --transport
+      - "{{ LUKS_UNLOCK_SELF.transport }}"
+  changed_when: false
+
+- name: "🔗 Reach the watcher over this server's own WireGuard peer"
+  ansible.builtin.include_tasks: node_wireguard.yml
+  when: LUKS_UNLOCK_SELF.transport == 'wireguard'
+  vars:
+    luks_unlock_wg_address: "{{ LUKS_UNLOCK_SELF.watcher_address }}"
+    luks_unlock_wg_key: "{{ [LUKS_UNLOCK_WATCHER_KEY_DIR, 'wireguard.key'] | path_join }}"
+
+- name: "🧅 Reach the watcher over this server's own watcher onion"
+  ansible.builtin.include_tasks: server_tor.yml
+  when: LUKS_UNLOCK_SELF.transport == 'tor'
+
+- name: "📄 Render the planned-reboot announcement unit"
+  ansible.builtin.template:
+    src: node/announce.service.j2
+    dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-announce.service'] | path_join }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: "🚿 Arm the planned-reboot announcement"
+  ansible.builtin.systemd_service:
+    name: luks-unlock-announce.service
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: "🔍 Find the initramfs images of this server"
+  ansible.builtin.find:
+    paths: /boot
+    patterns: "{{ LUKS_UNLOCK_INITRAMFS.patterns }}"
+  register: luks_unlock_images
+
+- name: "🔍 Prove no initramfs image carries the watcher key"
+  ansible.builtin.command:
+    argv:
+      - "{{ LUKS_UNLOCK_CLI }}"
+      - check-initramfs
+      - --dir
+      - "{{ LUKS_UNLOCK_WATCHER_KEY_DIR }}"
+      - --image
+      - "{{ image.path }}"
+      - --lister
+      - "{{ LUKS_UNLOCK_INITRAMFS.lister }}"
+  loop: "{{ luks_unlock_images.files }}"
+  loop_control:
+    loop_var: image
+    label: "{{ image.path }}"
+  changed_when: false

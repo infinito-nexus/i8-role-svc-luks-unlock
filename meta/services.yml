@@ -1,0 +1,13 @@
+---
+luks-unlock:
+  modes:
+    host:
+      enabled: true
+    compose:
+      enabled: false
+    swarm:
+      enabled: false
+  name: luks-unlock
+  lifecycle: alpha
+  enabled: true
+  shared: false

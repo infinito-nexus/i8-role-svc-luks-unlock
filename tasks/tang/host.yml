@@ -1,0 +1,108 @@
+---
+- name: "📁 Create the root-only luks-unlock directories"
+  ansible.builtin.file:
+    path: "{{ directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - "{{ LUKS_UNLOCK_STATE_DIR }}"
+    - "{{ LUKS_UNLOCK_KEY_DIR }}"
+    - "{{ LUKS_UNLOCK_PUBLIC_DIR }}"
+    - "{{ LUKS_UNLOCK_EXPORT_DIR }}"
+  loop_control:
+    loop_var: directory
+
+- name: "📄 Write the validated settings for the watcher and the role command"
+  ansible.builtin.copy:
+    content: "{{ LUKS_UNLOCK_SETTINGS_RAW | to_nice_json }}\n"
+    dest: "{{ LUKS_UNLOCK_SETTINGS_FILE }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: "📄 Create the role-owned state file once"
+  ansible.builtin.command:
+    argv:
+      - "{{ LUKS_UNLOCK_CLI }}"
+      - init-state
+      - --state
+      - "{{ LUKS_UNLOCK_STATE_FILE }}"
+  register: luks_unlock_init_state
+  changed_when: luks_unlock_init_state.stdout == 'created'
+
+- name: "🔪 Apply the kill switch, then create missing keys as systemd-creds"
+  ansible.builtin.command:
+    argv: "{{ luks_unlock_store_argv + ['--tpm-device', LUKS_UNLOCK_TPM_DEVICE] }}"
+  vars:
+    luks_unlock_store_argv: "{{ [LUKS_UNLOCK_CLI, 'deploy-keys'] + LUKS_UNLOCK_PATHS_ARGV }}"
+  register: luks_unlock_keys
+  changed_when: (luks_unlock_keys.stdout | from_json).removed | length > 0
+
+- name: "🔧 Remember which servers are lost"
+  ansible.builtin.set_fact:
+    luks_unlock_lost: "{{ (luks_unlock_keys.stdout | from_json).lost }}"
+
+- name: "🔑 Collect each active server's watcher key"
+  ansible.builtin.include_tasks: tang/watcher_key.yml
+  loop: "{{ LUKS_UNLOCK_ACTIVE_SERVERS }}"
+  loop_control:
+    loop_var: luks_unlock_server
+  vars:
+    luks_unlock_register_argv: >-
+      {{ [LUKS_UNLOCK_CLI, 'register-watcher'] + LUKS_UNLOCK_PATHS_ARGV
+         + ['--server', luks_unlock_server, '--key'] }}
+
+- name: "📄 Render the WireGuard peers: transport and watcher per server, one per probe"
+  ansible.builtin.command:
+    argv:
+      - "{{ LUKS_UNLOCK_CLI }}"
+      - render-peers
+      - --settings
+      - "{{ LUKS_UNLOCK_SETTINGS_FILE }}"
+      - --state
+      - "{{ LUKS_UNLOCK_STATE_FILE }}"
+      - --public
+      - "{{ LUKS_UNLOCK_PUBLIC_DIR }}"
+      - --out
+      - "{{ LUKS_UNLOCK_WG_PEERS }}"
+  changed_when: true
+
+- name: "🔗 Bring the Tang host's WireGuard interface up"
+  ansible.builtin.include_tasks: wireguard.yml
+  vars:
+    wg_credential: "{{ LUKS_UNLOCK_HOST_KEY_CRED }}"
+    wg_key: "%d/private.key"
+    wg_address: "{{ luks_unlock_settings.tang.address }}"
+    wg_listen_port: "{{ luks_unlock_settings.tang.wireguard_port }}"
+
+- name: "🧅 Deploy the onion services"
+  ansible.builtin.include_tasks: tang/tor.yml
+  when: LUKS_UNLOCK_TOR_SERVERS | length > 0
+
+- name: "🔐 Deploy one Tang instance per active server"
+  ansible.builtin.include_tasks: tang/instance.yml
+  loop: "{{ LUKS_UNLOCK_ACTIVE_SERVERS }}"
+  loop_control:
+    loop_var: luks_unlock_server
+
+- name: "🔍 Find the Tang sockets of lost servers"
+  ansible.builtin.stat:
+    path: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-tang-' ~ lost_server ~ '.socket'] | path_join }}"
+  loop: "{{ luks_unlock_lost }}"
+  loop_control:
+    loop_var: lost_server
+  register: luks_unlock_lost_sockets
+
+- name: "🛑 Stop the Tang socket of every lost server"
+  ansible.builtin.systemd_service:
+    name: "luks-unlock-tang-{{ found.lost_server }}.socket"
+    state: stopped
+    enabled: false
+  loop: "{{ luks_unlock_lost_sockets.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    loop_var: found
+
+- name: "🧱 Deploy the firewall, the watcher, the window timer and the exports"
+  ansible.builtin.include_tasks: tang/services.yml

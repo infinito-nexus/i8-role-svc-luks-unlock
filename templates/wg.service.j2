@@ -1,0 +1,16 @@
+[Unit]
+Description=LUKS unlock WireGuard interface {{ LUKS_UNLOCK_WG_INTERFACE }}
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+{% if wg_credential | length > 0 %}
+LoadCredentialEncrypted=private.key:{{ wg_credential }}
+{% endif %}
+ExecStart={{ LUKS_UNLOCK_WG_UP }} {{ LUKS_UNLOCK_WG_INTERFACE }} {{ wg_address }} {{ wg_listen_port }} {{ wg_key }} {{ LUKS_UNLOCK_WG_PEERS }}
+ExecStop=/usr/sbin/ip link delete {{ LUKS_UNLOCK_WG_INTERFACE }}
+
+[Install]
+WantedBy=multi-user.target
