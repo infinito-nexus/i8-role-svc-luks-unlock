@@ -32,6 +32,15 @@ def test_connection_gets_an_answer_and_opens_the_firewall(ctx, runner):
     assert runner.commands("nft", "add")
 
 
+def test_watcher_start_removes_elements_left_without_a_window(ctx, runner):
+    kept, stale = "{ 10.77.1.10 . 7501 }", "{ 10.77.3.1 . 7502 }"
+    runner.elements = {kept, stale}
+    with state.locked(ctx.state_path) as data:
+        data["windows"]["alpha"] = {"path": "direct"}
+    daemon.reconcile(ctx, runner)
+    assert runner.elements == {kept}
+
+
 def test_served_journal_line_starts_the_grace(ctx, runner):
     route = channel.Route("wireguard", "10.77.2.10")
     dispatch.handle(ctx, route, protocol.encode("reboot", {}), time.time())

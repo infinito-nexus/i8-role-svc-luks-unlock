@@ -1,4 +1,5 @@
 import copy
+import json
 from pathlib import Path
 
 import pytest
@@ -78,14 +79,26 @@ FIXED = {
 class FakeRunner:
     def __init__(self):
         self.calls = []
-        self.missing = set()
+        self.elements = set()
+
+    def _nft(self, argv):
+        if argv[1] == "--json":
+            elem = [{"concat": e.strip("{} ").split(" . ")} for e in self.elements]
+            return json.dumps({"nftables": [{"set": {"elem": elem}}]}).encode()
+        if argv[1] == "add":
+            self.elements.add(argv[-1])
+        elif argv[-1] not in self.elements:
+            raise LuksUnlockError("absent")
+        else:
+            self.elements.discard(argv[-1])
+        return b""
 
     def __call__(self, argv, stdin):
         self.calls.append(argv)
         if argv[0] == "systemd-creds" and argv[1] == "encrypt":
             Path(argv[-1]).touch()
-        if argv[:2] == ["nft", "get"] and argv[-1] in self.missing:
-            raise LuksUnlockError("absent")
+        if argv[0] == "nft":
+            return self._nft(argv)
         if argv[0] == "systemd-escape":
             return argv[1].replace(" ", "-").encode()
         for size in (3, 2):

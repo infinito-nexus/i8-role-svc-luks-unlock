@@ -1,3 +1,4 @@
+import pytest
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.watcher import effects, events
 
@@ -10,15 +11,63 @@ def test_opened_window_adds_its_firewall_element(settings, runner):
     assert runner.commands("nft", "add")[0][-1] == "{ 10.77.3.1 . 7501 }"
 
 
+ALPHA = "{ 10.77.1.10 . 7501 }"
+BETA = "{ 10.77.3.1 . 7502 }"
+
+
 def test_closed_window_deletes_only_a_present_element(settings, runner):
-    runner.missing = {"{ 10.77.1.10 . 7501 }"}
+    runner.elements = {BETA}
     outcome = events.Outcome(
         alarms=[], opened=[], closed=[("alpha", "direct"), ("beta", "relay")]
     )
     effects.apply(settings, outcome, runner)
-    assert [argv[-1] for argv in runner.commands("nft", "delete")] == [
-        "{ 10.77.3.1 . 7502 }"
-    ]
+    assert [argv[-1] for argv in runner.commands("nft", "delete")] == [BETA]
+    assert not runner.commands("systemctl", "start")
+
+
+def test_failed_delete_alarms_and_the_next_prune_removes_it(settings, runner):
+    runner.elements = {BETA}
+    real = runner.__call__
+
+    def stuck(argv, stdin):
+        if argv[:2] == ["nft", "delete"]:
+            raise LuksUnlockError("netlink busy")
+        return real(argv, stdin)
+
+    effects.apply(settings, events.Outcome([], [], [("beta", "relay")]), stuck)
+    (start,) = runner.commands("systemctl", "start")
+    assert "kept" in start[-1]
+    effects.prune(settings, set(), runner)
+    assert runner.elements == set()
+
+
+def _fails(error):
+    raise error
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [lambda: _fails(LuksUnlockError("no such table")), lambda: b'{"nftables": 1}'],
+)
+def test_listing_error_alarms_instead_of_passing_as_absent(settings, runner, listing):
+    runner.elements = {BETA}
+    real = runner.__call__
+
+    def broken(argv, stdin):
+        if argv[:2] == ["nft", "--json"]:
+            return listing()
+        return real(argv, stdin)
+
+    effects.apply(settings, events.Outcome([], [], [("beta", "relay")]), broken)
+    assert "not-listed" in runner.commands("systemctl", "start")[0][-1]
+    assert runner.elements == {BETA}
+
+
+def test_prune_removes_elements_no_open_window_accounts_for(settings, runner, data):
+    runner.elements = {ALPHA, BETA}
+    data["windows"]["alpha"] = {"path": "direct"}
+    effects.prune(settings, effects.wanted(settings, data), runner)
+    assert runner.elements == {ALPHA}
 
 
 def test_alarm_goes_to_the_journal_and_the_alarm_unit(settings, runner, capsys):

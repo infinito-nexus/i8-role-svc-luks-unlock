@@ -105,7 +105,13 @@ def resolve(name: str) -> set[str]:
         return set()
 
 
+def reconcile(ctx: dispatch.Context, runner: Runner) -> None:
+    with state.locked(ctx.state_path) as data:
+        effects.prune(ctx.settings, effects.wanted(ctx.settings, data), runner)
+
+
 def run(ctx: dispatch.Context, runner: Runner) -> None:
+    reconcile(ctx, runner)
     selector = selectors.DefaultSelector()
     for listener in listeners(ctx):
         selector.register(listener.sock, selectors.EVENT_READ, listener)

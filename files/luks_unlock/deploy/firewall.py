@@ -1,3 +1,6 @@
+import json
+
+from luks_unlock.errors import LuksUnlockError
 from luks_unlock.policy import decision
 from luks_unlock.settings import Server, Settings
 from luks_unlock.watcher import journal
@@ -61,5 +64,31 @@ def element(settings: Settings, server: str, path: str) -> str:
     return f"{{ {source} . {entry.tang_port} }}"
 
 
+def element_argv(action: str, value: str) -> list[str]:
+    return ["nft", action, "element", *TABLE, OPEN_SET, value]
+
+
 def argv(action: str, settings: Settings, server: str, path: str) -> list[str]:
-    return ["nft", action, "element", *TABLE, OPEN_SET, element(settings, server, path)]
+    return element_argv(action, element(settings, server, path))
+
+
+def list_argv() -> list[str]:
+    return ["nft", "--json", "list", "set", *TABLE, OPEN_SET]
+
+
+def _elements(text: bytes) -> set[str]:
+    found = set()
+    for item in json.loads(text)["nftables"]:
+        if "set" not in item:
+            continue
+        for entry in {"elem": [], **item["set"]}["elem"]:
+            source, port = entry["concat"]
+            found.add(f"{{ {source} . {port} }}")
+    return found
+
+
+def listed(text: bytes) -> set[str]:
+    try:
+        return _elements(text)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise LuksUnlockError(f"Unexpected nft listing of {OPEN_SET}: {exc!r}") from exc

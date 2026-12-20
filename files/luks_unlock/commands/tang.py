@@ -65,7 +65,8 @@ def tick(args: argparse.Namespace) -> None:
     loaded = settings_module.load(args.settings)
     with state.locked(args.state) as data:
         result = events.tick(loaded, data, time.time())
-    effects.apply(loaded, result, runner.run)
+        effects.apply(loaded, result, runner.run)
+        effects.prune(loaded, effects.wanted(loaded, data), runner.run)
 
 
 def watch(args: argparse.Namespace) -> None:
