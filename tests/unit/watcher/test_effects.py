@@ -1,3 +1,4 @@
+from luks_unlock.errors import LuksUnlockError
 from luks_unlock.watcher import effects, events
 
 NOW = 100 * 86400.0
@@ -27,3 +28,18 @@ def test_alarm_goes_to_the_journal_and_the_alarm_unit(settings, runner, capsys):
     (start,) = runner.commands("systemctl", "start")
     assert start[-1].startswith("sys-ctl-alm-compose@")
     assert start[-1].endswith(".service")
+
+
+def test_failed_escape_still_delivers_the_next_alarm(settings, runner, capsys):
+    escape = runner.__call__
+
+    def flaky(argv, stdin):
+        if argv[0] == "systemd-escape" and "server=alpha" in argv[1]:
+            raise LuksUnlockError("systemd-escape failed")
+        return escape(argv, stdin)
+
+    alarms = [events.Alarm(name, "tamper report", NOW) for name in ("alpha", "beta")]
+    effects.apply(settings, events.outcome(alarms), flaky)
+    (start,) = runner.commands("systemctl", "start")
+    assert "server=beta" in start[-1]
+    assert "luks-unlock-alarm-undelivered" in capsys.readouterr().err

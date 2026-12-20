@@ -18,9 +18,11 @@ def alarm_line(alarm: events.Alarm) -> str:
 def deliver(settings: Settings, alarm: events.Alarm, runner: Runner) -> None:
     line = alarm_line(alarm)
     print(line, file=sys.stderr, flush=True)
-    escaped = runner(["systemd-escape", line[:UNIT_NAME_LIMIT]], b"").decode().strip()
-    unit = f"{settings.alarm_target}{escaped}.service"
     try:
+        escaped = (
+            runner(["systemd-escape", line[:UNIT_NAME_LIMIT]], b"").decode().strip()
+        )
+        unit = f"{settings.alarm_target}{escaped}.service"
         runner(["systemctl", "start", "--no-block", unit], b"")
     except LuksUnlockError as exc:
         print(f"luks-unlock-alarm-undelivered: {exc}", file=sys.stderr, flush=True)
