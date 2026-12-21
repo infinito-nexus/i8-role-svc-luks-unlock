@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 
-from luks_unlock.errors import LuksUnlockError
 from luks_unlock.policy import decision, history, presence, window
 from luks_unlock.settings import Server, Settings
 from luks_unlock.watcher import state
@@ -119,10 +118,12 @@ def on_presence(
         if server.site != report["probe"]:
             continue
         if server.lan_address not in observed:
-            raise LuksUnlockError(
-                f"Presence report of {report['probe']} lacks key "
-                f"servers.{server.lan_address} of server {server.name}."
+            reason = (
+                f"presence report of {report['probe']} lacks key "
+                f"servers.{server.lan_address}"
             )
+            parts.append(outcome([Alarm(server.name, reason, now)]))
+            continue
         seen = observed[server.lan_address]
         found = presence.check(server.dropbear_host_key, server.mac, seen)
         verdict = decision.decide(

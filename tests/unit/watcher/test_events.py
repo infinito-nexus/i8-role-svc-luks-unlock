@@ -1,6 +1,4 @@
-import pytest
 from luks_unlock import settings as settings_module
-from luks_unlock.errors import LuksUnlockError
 from luks_unlock.policy import history, presence
 from luks_unlock.watcher import events
 
@@ -36,9 +34,11 @@ def test_repeated_trigger_while_open_neither_alarms_nor_counts(settings, data):
     assert data["opened"]["alpha"] == [NOW]
 
 
-def test_report_missing_a_site_server_fails_naming_the_key(settings, data):
-    with pytest.raises(LuksUnlockError, match=r"192\.168\.1\.11"):
-        power_cut(settings, data, MATCH, {"192.168.1.10": None})
+def test_report_missing_a_site_server_alarms_and_handles_the_others(settings, data):
+    result = power_cut(settings, data, MATCH, {"192.168.1.10": SEEN["192.168.1.10"]})
+    assert result.opened == [("alpha", "relay")]
+    (missing,) = [alarm for alarm in result.alarms if alarm.server == "beta"]
+    assert "192.168.1.11" in missing.reason
 
 
 def test_endpoint_mismatch_alarm_names_probe_and_both_values(settings, data):

@@ -1,4 +1,6 @@
 import pytest
+from luks_unlock import settings as settings_module
+from luks_unlock.errors import LuksUnlockError
 from luks_unlock.watcher import channel
 
 WATCHER_ALPHA = channel.Route("wireguard", "10.77.2.10")
@@ -42,3 +44,9 @@ def test_presence_through_probe_key_is_accepted(settings):
     verdict = channel.authenticate(channel.senders(settings), PROBE_HOME, "presence")
     assert verdict.accepted
     assert verdict.sender == "home"
+
+
+def test_two_senders_on_one_route_are_refused(raw):
+    raw["probes"]["home"]["tunnel_address"] = "10.77.2.10"
+    with pytest.raises(LuksUnlockError, match=r"alpha.*10\.77\.2\.10"):
+        channel.senders(settings_module.parse(raw))

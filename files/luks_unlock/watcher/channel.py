@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from luks_unlock.errors import LuksUnlockError
 from luks_unlock.settings import Settings
 
 SERVER_KINDS = ("reboot", "tamper", "failed-update", "confirm")
@@ -28,20 +29,33 @@ class Verdict:
     reason: str
 
 
-def senders(settings: Settings) -> dict[Route, Sender]:
-    table: dict[Route, Sender] = {}
+def _routes(settings: Settings) -> list[tuple[str, str, str, str]]:
+    found = []
     for server in settings.servers.values():
         if server.transport == "wireguard":
-            table[Route("wireguard", str(server.watcher_address))] = Sender(
-                WATCHER, server.name
-            )
-            table[Route("wireguard", str(server.transport_address))] = Sender(
-                TRANSPORT, server.name
+            found.append(("wireguard", server.watcher_address, WATCHER, server.name))
+            found.append(
+                ("wireguard", server.transport_address, TRANSPORT, server.name)
             )
         else:
-            table[Route("tor", str(server.watcher_port))] = Sender(WATCHER, server.name)
-    for probe in settings.probes.values():
-        table[Route("wireguard", probe.tunnel_address)] = Sender(PROBE, probe.name)
+            found.append(("tor", server.watcher_port, WATCHER, server.name))
+    found.extend(
+        ("wireguard", probe.tunnel_address, PROBE, probe.name)
+        for probe in settings.probes.values()
+    )
+    return found
+
+
+def senders(settings: Settings) -> dict[Route, Sender]:
+    table: dict[Route, Sender] = {}
+    for transport, source, role, name in _routes(settings):
+        route, sender = Route(transport, str(source)), Sender(role, name)
+        if route in table:
+            raise LuksUnlockError(
+                f"{sender.role} {sender.name} and {table[route].role} "
+                f"{table[route].name} share the {route.transport} route {route.source}."
+            )
+        table[route] = sender
     return table
 
 
