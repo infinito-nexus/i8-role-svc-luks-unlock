@@ -1,6 +1,5 @@
 import json
 
-import pytest
 from luks_unlock.watcher import channel, dispatch, protocol, state
 
 NOW = 100 * 86400.0
@@ -11,19 +10,6 @@ SEEN = {
 IDLE = {"192.168.1.10": None, "192.168.1.11": None}
 PROBE = channel.Route("wireguard", "10.77.3.1")
 WATCHER = channel.Route("wireguard", "10.77.2.10")
-
-
-@pytest.fixture
-def ctx(settings, tmp_path):
-    path = tmp_path / "state.json"
-    state.init(path)
-    return dispatch.Context(
-        settings=settings,
-        table=channel.senders(settings),
-        state_path=path,
-        resolve=lambda name: set(),
-        endpoint_of=lambda probe: "203.0.113.5",
-    )
 
 
 def stored(ctx):

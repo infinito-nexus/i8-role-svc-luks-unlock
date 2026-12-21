@@ -70,6 +70,49 @@ def test_prune_removes_elements_no_open_window_accounts_for(settings, runner, da
     assert runner.elements == {ALPHA}
 
 
+def test_prune_adds_back_an_open_window_element_the_set_lost(settings, runner, data):
+    data["windows"]["alpha"] = {"path": "direct"}
+    effects.prune(settings, effects.wanted(settings, data), runner)
+    assert runner.elements == {ALPHA}
+
+
+def test_window_of_a_lost_server_is_not_added_back(settings, runner, data):
+    data["windows"]["alpha"] = {"path": "direct"}
+    data["lost"]["alpha"] = {"reason": "tamper report", "at": NOW}
+    effects.prune(settings, effects.wanted(settings, data), runner)
+    assert runner.elements == set()
+
+
+def test_failed_add_alarms_and_the_next_prune_adds_it(settings, runner):
+    real = runner.__call__
+
+    def stuck(argv, stdin):
+        if argv[:2] == ["nft", "add"]:
+            raise LuksUnlockError("netlink busy")
+        return real(argv, stdin)
+
+    effects.apply(settings, events.Outcome([], [("alpha", "direct")], []), stuck)
+    (start,) = runner.commands("systemctl", "start")
+    assert "missing" in start[-1]
+    effects.prune(settings, {ALPHA}, runner)
+    assert runner.elements == {ALPHA}
+
+
+def test_long_alarm_still_fits_the_unit_name_limit(settings, runner):
+    real = runner.__call__
+
+    def escape(argv, stdin):
+        if argv[0] == "systemd-escape":
+            return "".join(f"\\x{ord(c):02x}" for c in argv[1]).encode()
+        return real(argv, stdin)
+
+    alarm = events.Alarm("alpha", "x" * 300, NOW)
+    effects.apply(settings, events.outcome([alarm]), escape)
+    (start,) = runner.commands("systemctl", "start")
+    assert len(start[-1].encode()) <= effects.UNIT_NAME_BYTES
+    assert start[-1].startswith("sys-ctl-alm-compose@\\x6c")
+
+
 def test_alarm_goes_to_the_journal_and_the_alarm_unit(settings, runner, capsys):
     alarm = events.Alarm("alpha", "tamper report", NOW)
     effects.apply(settings, events.outcome([alarm]), runner)

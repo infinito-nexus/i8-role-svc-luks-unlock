@@ -39,4 +39,4 @@ def log_prefix(server: str) -> str:
 
 
 def follow() -> subprocess.Popen:
-    return subprocess.Popen(FOLLOW_ARGV, stdout=subprocess.PIPE)
+    return subprocess.Popen(FOLLOW_ARGV, stdout=subprocess.PIPE, bufsize=0)

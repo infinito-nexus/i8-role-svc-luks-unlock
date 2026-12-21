@@ -14,8 +14,7 @@ def test_probe_reaches_only_its_site_ports_and_the_watcher(settings):
 
 
 def test_relay_window_opens_only_the_probe_tunnel_path(settings):
-    argv = firewall.argv("add", settings, "alpha", "relay")
-    assert argv[-1] == "{ 10.77.3.1 . 7501 }"
+    assert firewall.element(settings, "alpha", "relay") == "{ 10.77.3.1 . 7501 }"
 
 
 def test_direct_window_opens_only_the_server_peer_path(settings):

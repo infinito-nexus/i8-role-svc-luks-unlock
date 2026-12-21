@@ -1,4 +1,27 @@
+import selectors
+import sys
+
 from luks_unlock.watcher import journal
+
+TWO_LINES = (
+    "import sys, time; print('a'); print('b'); sys.stdout.flush(); time.sleep(30)"
+)
+
+
+def test_follower_lines_stay_visible_to_the_selector(monkeypatch):
+    monkeypatch.setattr(journal, "FOLLOW_ARGV", [sys.executable, "-c", TWO_LINES])
+    follower = journal.follow()
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(follower.stdout, selectors.EVENT_READ)
+            assert selector.select(10)
+            assert follower.stdout.readline() == b"a\n"
+            assert selector.select(2)
+            assert follower.stdout.readline() == b"b\n"
+    finally:
+        follower.kill()
+        follower.wait()
+
 
 UNIT = "luks-unlock-tang-alpha@3-10.77.0.1:7501-10.77.3.1:40312.service"
 

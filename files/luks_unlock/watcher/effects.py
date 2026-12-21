@@ -6,9 +6,11 @@ from luks_unlock.deploy import firewall
 from luks_unlock.deploy.keygen import Runner
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.settings import Settings
-from luks_unlock.watcher import events
+from luks_unlock.watcher import events, state
 
 UNIT_NAME_LIMIT = 200
+UNIT_NAME_BYTES = 255
+LEFT_AS = {"delete": "kept", "add": "missing"}
 
 
 def alarm_line(alarm: events.Alarm) -> str:
@@ -16,20 +18,31 @@ def alarm_line(alarm: events.Alarm) -> str:
     return f"luks-unlock-alarm: server={alarm.server} at={at} reason={alarm.reason}"
 
 
+def _escape(text: str, runner: Runner) -> str:
+    return runner(["systemd-escape", text], b"").decode().strip()
+
+
+def alarm_unit(settings: Settings, line: str, runner: Runner) -> str:
+    room = UNIT_NAME_BYTES - len(f"{settings.alarm_target}.service".encode())
+    keep = UNIT_NAME_LIMIT
+    escaped = _escape(line[:keep], runner)
+    while len(escaped.encode()) > room:
+        keep = min(keep - 1, keep * room // len(escaped.encode()))
+        escaped = _escape(line[:keep], runner)
+    return f"{settings.alarm_target}{escaped}.service"
+
+
 def deliver(settings: Settings, alarm: events.Alarm, runner: Runner) -> None:
     line = alarm_line(alarm)
     print(line, file=sys.stderr, flush=True)
     try:
-        escaped = (
-            runner(["systemd-escape", line[:UNIT_NAME_LIMIT]], b"").decode().strip()
-        )
-        unit = f"{settings.alarm_target}{escaped}.service"
+        unit = alarm_unit(settings, line, runner)
         runner(["systemctl", "start", "--no-block", unit], b"")
     except LuksUnlockError as exc:
         print(f"luks-unlock-alarm-undelivered: {exc}", file=sys.stderr, flush=True)
 
 
-def _firewall_alarm(settings: Settings, reason: str, runner: Runner) -> None:
+def host_alarm(settings: Settings, reason: str, runner: Runner) -> None:
     alarm = events.Alarm(settings.tang.host, reason, time.time())
     deliver(settings, alarm, runner)
 
@@ -39,37 +52,42 @@ def _listed(settings: Settings, runner: Runner) -> set[str]:
         return firewall.listed(runner(firewall.list_argv(), b""))
     except LuksUnlockError as exc:
         reason = f"open_paths not listed, the next tick retries: {exc}"
-        _firewall_alarm(settings, reason, runner)
+        host_alarm(settings, reason, runner)
         return set()
 
 
-def _delete(settings: Settings, element: str, runner: Runner) -> None:
+def _change(settings: Settings, action: str, element: str, runner: Runner) -> None:
     try:
-        runner(firewall.element_argv("delete", element), b"")
+        runner(firewall.element_argv(action, element), b"")
     except LuksUnlockError as exc:
-        reason = f"open_paths element {element} kept, the next tick retries: {exc}"
-        _firewall_alarm(settings, reason, runner)
+        left = LEFT_AS[action]
+        reason = f"open_paths element {element} {left}, the next tick retries: {exc}"
+        host_alarm(settings, reason, runner)
 
 
 def wanted(settings: Settings, data: dict) -> set[str]:
+    lost = state.lost(settings, data)
     return {
         firewall.element(settings, server, entry["path"])
         for server, entry in data["windows"].items()
-        if server in settings.servers
+        if server in settings.servers and server not in lost
     }
 
 
 def prune(settings: Settings, keep: set[str], runner: Runner) -> None:
-    for element in sorted(_listed(settings, runner) - keep):
-        _delete(settings, element, runner)
+    listed = _listed(settings, runner)
+    for element in sorted(listed - keep):
+        _change(settings, "delete", element, runner)
+    for element in sorted(keep - listed):
+        _change(settings, "add", element, runner)
 
 
 def apply(settings: Settings, outcome: events.Outcome, runner: Runner) -> None:
     if outcome.closed:
         closed = {firewall.element(settings, *item) for item in outcome.closed}
         for element in sorted(closed & _listed(settings, runner)):
-            _delete(settings, element, runner)
-    for server, path in outcome.opened:
-        runner(firewall.argv("add", settings, server, path), b"")
+            _change(settings, "delete", element, runner)
+    for item in outcome.opened:
+        _change(settings, "add", firewall.element(settings, *item), runner)
     for alarm in outcome.alarms:
         deliver(settings, alarm, runner)

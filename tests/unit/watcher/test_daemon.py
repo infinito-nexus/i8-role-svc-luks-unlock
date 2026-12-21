@@ -1,35 +1,65 @@
 import json
+import selectors
 import socket
 import time
 
-import pytest
-from luks_unlock.watcher import channel, daemon, dispatch, protocol, state
+from luks_unlock.errors import LuksUnlockError
+from luks_unlock.watcher import channel, connections, daemon, dispatch, protocol, state
 
 NOW_LINE = "10.77.3.1 POST /rec/abc => 200 (src/tangd.c:168)"
 
 
-@pytest.fixture
-def ctx(settings, tmp_path):
-    path = tmp_path / "state.json"
-    state.init(path)
-    return dispatch.Context(
-        settings=settings,
-        table=channel.senders(settings),
-        state_path=path,
-        resolve=lambda name: set(),
-        endpoint_of=lambda probe: "203.0.113.5",
-    )
+def _peer(selector, at):
+    ours, theirs = socket.socketpair()
+    route = channel.Route("wireguard", "10.77.2.10")
+    connections.register(selector, ours, route, at)
+    theirs.settimeout(5)
+    return theirs
+
+
+def _drive(ctx, selector, runner):
+    for key, _ in selector.select(0):
+        daemon.on_ready(ctx, selector, key, runner)
 
 
 def test_connection_gets_an_answer_and_opens_the_firewall(ctx, runner):
-    ours, theirs = socket.socketpair()
-    with theirs:
-        theirs.sendall(protocol.encode("reboot", {}))
-        daemon.serve_connection(
-            ctx, ours, channel.Route("wireguard", "10.77.2.10"), runner
-        )
-        assert json.loads(theirs.makefile("rb").readline()) == {"ok": True}
+    with selectors.DefaultSelector() as selector, _peer(selector, time.time()) as peer:
+        peer.sendall(protocol.encode("reboot", {}))
+        _drive(ctx, selector, runner)
+        assert json.loads(peer.makefile("rb").readline()) == {"ok": True}
     assert runner.commands("nft", "add")
+
+
+def test_silent_peer_does_not_hold_back_another(ctx, runner):
+    with selectors.DefaultSelector() as selector:
+        silent, talker = _peer(selector, time.time()), _peer(selector, time.time())
+        with silent, talker:
+            talker.sendall(protocol.encode("reboot", {}))
+            _drive(ctx, selector, runner)
+            assert json.loads(talker.makefile("rb").readline()) == {"ok": True}
+            assert len(selector.get_map()) == 1
+
+
+def test_peer_past_its_read_timeout_gets_a_refusal(ctx, runner):
+    with selectors.DefaultSelector() as selector:
+        late = time.time() - connections.READ_TIMEOUT - 1
+        with _peer(selector, late) as peer:
+            daemon.expire(ctx, selector, runner)
+            assert json.loads(peer.makefile("rb").readline())["ok"] is False
+        assert not selector.get_map()
+
+
+def test_failed_event_alarms_and_restores_open_paths(ctx, runner):
+    with state.locked(ctx.state_path) as data:
+        data["windows"]["alpha"] = {"path": "direct"}
+
+    def failing():
+        raise LuksUnlockError("nft add failed")
+
+    daemon.guarded(ctx, runner, failing)
+    assert runner.elements == {"{ 10.77.1.10 . 7501 }"}
+    (start,) = runner.commands("systemctl", "start")
+    assert "event-failed" in start[-1]
 
 
 def test_watcher_start_removes_elements_left_without_a_window(ctx, runner):

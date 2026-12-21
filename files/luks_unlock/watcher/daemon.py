@@ -4,6 +4,7 @@ import socket
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from luks_unlock.deploy import wireguard
 from luks_unlock.deploy.keygen import Runner
@@ -11,15 +12,15 @@ from luks_unlock.errors import LuksUnlockError
 from luks_unlock.settings import Settings
 from luks_unlock.watcher import (
     channel,
+    connections,
     dispatch,
     effects,
     events,
     journal,
-    protocol,
     state,
 )
 
-READ_TIMEOUT = 10
+TICK_SECONDS = 1
 
 
 @dataclass(frozen=True)
@@ -50,20 +51,6 @@ def route_of(listener: Listener, peer: tuple) -> channel.Route:
     if listener.transport == "wireguard":
         return channel.Route("wireguard", str(peer[0]))
     return channel.Route("tor", str(listener.sock.getsockname()[1]))
-
-
-def serve_connection(
-    ctx: dispatch.Context, conn: socket.socket, route: channel.Route, runner: Runner
-) -> None:
-    with conn, conn.makefile("rb") as stream:
-        conn.settimeout(READ_TIMEOUT)
-        try:
-            line = stream.readline(protocol.MAX_LINE)
-        except OSError:
-            line = b""
-        reply, outcome = dispatch.handle(ctx, route, line, time.time())
-        effects.apply(ctx.settings, outcome, runner)
-        conn.sendall(json.dumps(reply).encode() + b"\n")
 
 
 def journal_event(ctx: dispatch.Context, raw: bytes, runner: Runner) -> None:
@@ -110,6 +97,42 @@ def reconcile(ctx: dispatch.Context, runner: Runner) -> None:
         effects.prune(ctx.settings, effects.wanted(ctx.settings, data), runner)
 
 
+def guarded(ctx: dispatch.Context, runner: Runner, step: Callable[[], None]) -> None:
+    try:
+        step()
+    except (LuksUnlockError, OSError) as exc:
+        reason = f"watcher event failed, open_paths reconciled: {exc}"
+        effects.host_alarm(ctx.settings, reason, runner)
+        reconcile(ctx, runner)
+
+
+def on_ready(
+    ctx: dispatch.Context,
+    selector: selectors.BaseSelector,
+    key: selectors.SelectorKey,
+    runner: Runner,
+) -> None:
+    if key.data is None:
+        journal_event(ctx, key.fileobj.readline(), runner)
+    elif isinstance(key.data, Listener):
+        conn, peer = key.data.sock.accept()
+        connections.register(selector, conn, route_of(key.data, peer), time.time())
+    else:
+        line = connections.receive(key.fileobj, key.data)
+        if line is not None:
+            selector.unregister(key.fileobj)
+            connections.answer(ctx, key.fileobj, key.data.route, line, runner)
+
+
+def expire(
+    ctx: dispatch.Context, selector: selectors.BaseSelector, runner: Runner
+) -> None:
+    for conn, pending in connections.expired(selector, time.time()):
+        selector.unregister(conn)
+        answer = partial(connections.answer, ctx, conn, pending.route, b"", runner)
+        guarded(ctx, runner, answer)
+
+
 def run(ctx: dispatch.Context, runner: Runner) -> None:
     reconcile(ctx, runner)
     selector = selectors.DefaultSelector()
@@ -118,10 +141,7 @@ def run(ctx: dispatch.Context, runner: Runner) -> None:
     follower = journal.follow()
     selector.register(follower.stdout, selectors.EVENT_READ, None)
     while follower.poll() is None:
-        for key, _ in selector.select():
-            if key.data is None:
-                journal_event(ctx, follower.stdout.readline(), runner)
-                continue
-            conn, peer = key.data.sock.accept()
-            serve_connection(ctx, conn, route_of(key.data, peer), runner)
+        for key, _ in selector.select(TICK_SECONDS):
+            guarded(ctx, runner, partial(on_ready, ctx, selector, key, runner))
+        expire(ctx, selector, runner)
     raise LuksUnlockError("The journal follower ended; the watcher stops.")

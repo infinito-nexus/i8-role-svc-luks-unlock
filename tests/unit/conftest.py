@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from luks_unlock import settings as settings_module
 from luks_unlock.errors import LuksUnlockError
-from luks_unlock.watcher import state
+from luks_unlock.watcher import channel, dispatch, state
 
 RAW = {
     "tang": {
@@ -83,8 +83,13 @@ class FakeRunner:
 
     def _nft(self, argv):
         if argv[1] == "--json":
-            elem = [{"concat": e.strip("{} ").split(" . ")} for e in self.elements]
-            return json.dumps({"nftables": [{"set": {"elem": elem}}]}).encode()
+            pairs = [e.strip("{} ").split(" . ") for e in self.elements]
+            elem = [{"concat": [source, int(port)]} for source, port in pairs]
+            listing = [
+                {"metainfo": {"json_schema_version": 1}},
+                {"set": {"elem": elem}},
+            ]
+            return json.dumps({"nftables": listing}).encode()
         if argv[1] == "add":
             self.elements.add(argv[-1])
         elif argv[-1] not in self.elements:
@@ -128,3 +133,16 @@ def settings(raw):
 @pytest.fixture
 def data():
     return state.empty()
+
+
+@pytest.fixture
+def ctx(settings, tmp_path):
+    path = tmp_path / "state.json"
+    state.init(path)
+    return dispatch.Context(
+        settings=settings,
+        table=channel.senders(settings),
+        state_path=path,
+        resolve=lambda _name: set(),
+        endpoint_of=lambda _probe: "203.0.113.5",
+    )
