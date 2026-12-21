@@ -64,9 +64,10 @@ def export_configs(args: argparse.Namespace) -> None:
 def tick(args: argparse.Namespace) -> None:
     loaded = settings_module.load(args.settings)
     with state.locked(args.state) as data:
-        result = events.tick(loaded, data, time.time())
+        now = time.time()
+        result = events.tick(loaded, data, now)
         effects.apply(loaded, result, runner.run)
-        effects.prune(loaded, effects.wanted(loaded, data), runner.run)
+        effects.prune(loaded, effects.wanted(loaded, data, now), runner.run)
 
 
 def watch(args: argparse.Namespace) -> None:

@@ -181,11 +181,17 @@ def on_refused(server: str, now: float) -> Outcome:
     return outcome([Alarm(server, "recovery request on a closed path refused", now)])
 
 
+def open_windows(settings: Settings, data: dict, now: float) -> set[str]:
+    lost = state.lost(settings, data)
+    return {
+        server
+        for server, entry in data["windows"].items()
+        if server not in lost and window.is_open(window.from_dict(entry), now)
+    }
+
+
 def tick(settings: Settings, data: dict, now: float) -> Outcome:
     result = outcome([])
-    lost = state.lost(settings, data)
-    for server in sorted(data["windows"]):
-        current = window.from_dict(data["windows"][server])
-        if server in lost or not window.is_open(current, now):
-            _close(data, server, result)
+    for server in sorted(set(data["windows"]) - open_windows(settings, data, now)):
+        _close(data, server, result)
     return result

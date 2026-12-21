@@ -6,7 +6,7 @@ from luks_unlock.deploy import firewall
 from luks_unlock.deploy.keygen import Runner
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.settings import Settings
-from luks_unlock.watcher import events, state
+from luks_unlock.watcher import events
 
 UNIT_NAME_LIMIT = 200
 UNIT_NAME_BYTES = 255
@@ -65,12 +65,11 @@ def _change(settings: Settings, action: str, element: str, runner: Runner) -> No
         host_alarm(settings, reason, runner)
 
 
-def wanted(settings: Settings, data: dict) -> set[str]:
-    lost = state.lost(settings, data)
+def wanted(settings: Settings, data: dict, now: float) -> set[str]:
     return {
-        firewall.element(settings, server, entry["path"])
-        for server, entry in data["windows"].items()
-        if server in settings.servers and server not in lost
+        firewall.element(settings, server, data["windows"][server]["path"])
+        for server in events.open_windows(settings, data, now)
+        if server in settings.servers
     }
 
 

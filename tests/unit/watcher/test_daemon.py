@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from functools import partial
 
 from luks_unlock.errors import LuksUnlockError
+from luks_unlock.policy import window
 from luks_unlock.watcher import channel, connections, daemon, dispatch, protocol, state
 
 NOW_LINE = "10.77.3.1 POST /rec/abc => 200 (src/tangd.c:168)"
@@ -81,9 +82,25 @@ def test_peer_past_its_read_timeout_gets_a_refusal(ctx, runner):
         assert not selector.get_map()
 
 
+def test_line_waiting_when_the_deadline_passes_gets_its_real_answer(ctx, runner):
+    with selectors.DefaultSelector() as selector:
+        late = time.time() - connections.READ_TIMEOUT - 1
+        with _peer(selector, late) as peer:
+            peer.sendall(protocol.encode("reboot", {}))
+            daemon.expire(ctx, selector, runner)
+            assert json.loads(peer.makefile("rb").readline()) == {"ok": True}
+    starts = runner.commands("systemctl", "start")
+    assert not [argv for argv in starts if "malformed" in argv[-1]]
+
+
+def _open_window():
+    opened = window.Window("alpha", "direct", time.time(), 600, 300, None)
+    return window.to_dict(opened)
+
+
 def test_failed_event_alarms_and_restores_open_paths(ctx, runner):
     with state.locked(ctx.state_path) as data:
-        data["windows"]["alpha"] = {"path": "direct"}
+        data["windows"]["alpha"] = _open_window()
 
     def failing():
         raise LuksUnlockError("nft add failed")
@@ -159,7 +176,7 @@ def test_watcher_start_removes_elements_left_without_a_window(ctx, runner):
     kept, stale = "{ 10.77.1.10 . 7501 }", "{ 10.77.3.1 . 7502 }"
     runner.elements = {kept, stale}
     with state.locked(ctx.state_path) as data:
-        data["windows"]["alpha"] = {"path": "direct"}
+        data["windows"]["alpha"] = _open_window()
     daemon.reconcile(ctx, runner)
     assert runner.elements == {kept}
 

@@ -1,5 +1,6 @@
 import pytest
 from luks_unlock.errors import LuksUnlockError
+from luks_unlock.policy import window
 from luks_unlock.watcher import effects, events
 
 NOW = 100 * 86400.0
@@ -63,23 +64,36 @@ def test_listing_error_alarms_instead_of_passing_as_absent(settings, runner, lis
     assert runner.elements == {BETA}
 
 
+def _window(server, path, opened_at):
+    return window.to_dict(window.Window(server, path, opened_at, 600, 300, None))
+
+
 def test_prune_removes_elements_no_open_window_accounts_for(settings, runner, data):
     runner.elements = {ALPHA, BETA}
-    data["windows"]["alpha"] = {"path": "direct"}
-    effects.prune(settings, effects.wanted(settings, data), runner)
+    data["windows"]["alpha"] = _window("alpha", "direct", NOW)
+    effects.prune(settings, effects.wanted(settings, data, NOW), runner)
     assert runner.elements == {ALPHA}
 
 
 def test_prune_adds_back_an_open_window_element_the_set_lost(settings, runner, data):
-    data["windows"]["alpha"] = {"path": "direct"}
-    effects.prune(settings, effects.wanted(settings, data), runner)
+    data["windows"]["alpha"] = _window("alpha", "direct", NOW)
+    effects.prune(settings, effects.wanted(settings, data, NOW), runner)
     assert runner.elements == {ALPHA}
 
 
+def test_expired_window_the_tick_has_not_closed_is_not_added_back(
+    settings, runner, data
+):
+    data["windows"]["alpha"] = _window("alpha", "direct", NOW - 600)
+    data["windows"]["beta"] = _window("beta", "relay", NOW)
+    effects.prune(settings, effects.wanted(settings, data, NOW), runner)
+    assert runner.elements == {BETA}
+
+
 def test_window_of_a_lost_server_is_not_added_back(settings, runner, data):
-    data["windows"]["alpha"] = {"path": "direct"}
+    data["windows"]["alpha"] = _window("alpha", "direct", NOW)
     data["lost"]["alpha"] = {"reason": "tamper report", "at": NOW}
-    effects.prune(settings, effects.wanted(settings, data), runner)
+    effects.prune(settings, effects.wanted(settings, data, NOW), runner)
     assert runner.elements == set()
 
 

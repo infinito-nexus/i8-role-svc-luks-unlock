@@ -106,7 +106,8 @@ def resolve(name: str) -> set[str]:
 
 def reconcile(ctx: dispatch.Context, runner: Runner) -> None:
     with state.locked(ctx.state_path) as data:
-        effects.prune(ctx.settings, effects.wanted(ctx.settings, data), runner)
+        keep = effects.wanted(ctx.settings, data, time.time())
+        effects.prune(ctx.settings, keep, runner)
 
 
 def reconciled(ctx: dispatch.Context, runner: Runner) -> str:
@@ -191,7 +192,8 @@ def expire(
 ) -> None:
     for conn, pending in connections.expired(selector, time.time()):
         selector.unregister(conn)
-        answer = partial(connections.answer, ctx, conn, pending.route, b"", runner)
+        line = connections.receive(conn, pending) or b""
+        answer = partial(connections.answer, ctx, conn, pending.route, line, runner)
         guarded(ctx, runner, answer)
 
 
