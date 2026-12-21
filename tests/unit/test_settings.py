@@ -63,6 +63,16 @@ def test_shared_tang_port_is_refused(raw):
         settings_module.parse(raw)
 
 
+def test_alarm_target_must_leave_room_for_the_alarm(raw):
+    room = settings_module.UNIT_NAME_BYTES - settings_module.ALARM_INSTANCE_MIN_BYTES
+    longest = "a" * (room - len("@.service")) + "@"
+    raw["alarm_target"] = longest
+    assert settings_module.parse(raw).alarm_target == longest
+    raw["alarm_target"] = "a" + longest
+    with pytest.raises(LuksUnlockError, match="alarm_target"):
+        settings_module.parse(raw)
+
+
 def test_complete_inventory_parses(settings):
     assert settings.servers["alpha"].mac == "aa:bb:cc:dd:ee:01"
     assert settings.servers["beta"].watcher_port == 7402

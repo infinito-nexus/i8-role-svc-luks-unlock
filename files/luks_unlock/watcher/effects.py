@@ -5,11 +5,10 @@ from datetime import UTC, datetime
 from luks_unlock.deploy import firewall
 from luks_unlock.deploy.keygen import Runner
 from luks_unlock.errors import LuksUnlockError
-from luks_unlock.settings import Settings
+from luks_unlock.settings import UNIT_NAME_BYTES, Settings
 from luks_unlock.watcher import events
 
 UNIT_NAME_LIMIT = 200
-UNIT_NAME_BYTES = 255
 LEFT_AS = {"delete": "kept", "add": "missing"}
 
 

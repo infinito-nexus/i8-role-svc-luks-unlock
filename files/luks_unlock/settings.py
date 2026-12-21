@@ -7,6 +7,8 @@ from luks_unlock.errors import LuksUnlockError
 
 TRANSPORTS = ("wireguard", "tor")
 ROOT = "services.luks-unlock"
+UNIT_NAME_BYTES = 255
+ALARM_INSTANCE_MIN_BYTES = 16
 
 
 @dataclass(frozen=True)
@@ -125,6 +127,13 @@ def _alarm_target(data: dict) -> str:
         raise LuksUnlockError(
             f"Inventory key {ROOT}.alarm_target must name a template unit ending "
             f"in '@', such as sys-ctl-alm-compose@, got {target!r}."
+        )
+    size = len(f"{target}.service".encode())
+    if size > UNIT_NAME_BYTES - ALARM_INSTANCE_MIN_BYTES:
+        raise LuksUnlockError(
+            f"Inventory key {ROOT}.alarm_target makes a {size}-byte unit "
+            f"name; it must leave at least {ALARM_INSTANCE_MIN_BYTES} of the "
+            f"{UNIT_NAME_BYTES} bytes for the alarm."
         )
     return target
 

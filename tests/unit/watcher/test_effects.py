@@ -1,4 +1,7 @@
+from dataclasses import replace
+
 import pytest
+from luks_unlock import settings as settings_module
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.policy import window
 from luks_unlock.watcher import effects, events
@@ -124,7 +127,24 @@ def test_long_alarm_still_fits_the_unit_name_limit(settings, runner):
     effects.apply(settings, events.outcome([alarm]), escape)
     (start,) = runner.commands("systemctl", "start")
     assert len(start[-1].encode()) <= effects.UNIT_NAME_BYTES
-    assert start[-1].startswith("sys-ctl-alm-compose@\\x6c")
+
+
+def test_longest_allowed_alarm_target_still_delivers_the_alarm(settings, runner):
+    room = settings_module.UNIT_NAME_BYTES - settings_module.ALARM_INSTANCE_MIN_BYTES
+    target = "a" * (room - len("@.service")) + "@"
+    real = runner.__call__
+
+    def escape(argv, stdin):
+        if argv[0] == "systemd-escape":
+            return "".join(f"\\x{ord(c):02x}" for c in argv[1]).encode()
+        return real(argv, stdin)
+
+    long_target = replace(settings, alarm_target=target)
+    alarm = events.Alarm("alpha", "x" * 300, NOW)
+    effects.apply(long_target, events.outcome([alarm]), escape)
+    (start,) = runner.commands("systemctl", "start")
+    assert start[-1].startswith(target)
+    assert len(start[-1].encode()) <= effects.UNIT_NAME_BYTES
 
 
 def test_alarm_goes_to_the_journal_and_the_alarm_unit(settings, runner, capsys):
