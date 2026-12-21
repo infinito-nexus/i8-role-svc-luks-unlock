@@ -8,6 +8,10 @@ from luks_unlock.errors import LuksUnlockError
     [
         (("tang",), "services.luks-unlock.tang"),
         (("tang", "tpm2"), "services.luks-unlock.tang.tpm2"),
+        (
+            ("tang", "watcher_max_pending"),
+            "services.luks-unlock.tang.watcher_max_pending",
+        ),
         (("alarm_target",), "services.luks-unlock.alarm_target"),
         (("servers", "alpha", "mac"), "services.luks-unlock.servers.alpha.mac"),
         (

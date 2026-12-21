@@ -13,6 +13,7 @@ RAW = {
         "tpm2": False,
         "address": "10.77.0.1",
         "watcher_port": 7400,
+        "watcher_max_pending": 2,
         "wireguard_port": 51871,
         "endpoint": "tang.example.org:51871",
     },
@@ -98,7 +99,7 @@ class FakeRunner:
             self.elements.discard(argv[-1])
         return b""
 
-    def __call__(self, argv, stdin):
+    def __call__(self, argv, _stdin):
         self.calls.append(argv)
         if argv[0] == "systemd-creds" and argv[1] == "encrypt":
             Path(argv[-1]).touch()

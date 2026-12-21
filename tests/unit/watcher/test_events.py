@@ -94,7 +94,7 @@ def test_window_uses_raised_timing_until_latest_export_is_confirmed(settings, da
     assert data["windows"]["alpha"]["window_seconds"] == 600
 
 
-def test_unknown_confirmation_alarms_and_changes_nothing(settings, data):
+def test_unknown_confirmation_alarms_and_changes_nothing(data):
     events.on_export(data, "alpha", history.Entry("a" * 64, 60))
     before = dict(data["history"])
     result = events.on_confirm(data, "alpha", "f" * 64, NOW)

@@ -2,6 +2,7 @@ import json
 import selectors
 import socket
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 
 from luks_unlock.deploy.keygen import Runner
@@ -42,6 +43,10 @@ def receive(conn: socket.socket, pending: Pending) -> bytes | None:
     return line + newline
 
 
+def pending(selector: selectors.BaseSelector) -> int:
+    return sum(isinstance(key.data, Pending) for key in selector.get_map().values())
+
+
 def expired(selector: selectors.BaseSelector, now: float) -> list:
     return [
         (key.fileobj, key.data)
@@ -62,4 +67,5 @@ def answer(
         with state.locked(ctx.state_path):
             effects.apply(ctx.settings, outcome, runner)
         conn.settimeout(READ_TIMEOUT)
-        conn.sendall(json.dumps(reply).encode() + b"\n")
+        with suppress(BrokenPipeError, ConnectionResetError):
+            conn.sendall(json.dumps(reply).encode() + b"\n")

@@ -15,6 +15,7 @@ class Tang:
     tpm2: bool
     address: str
     watcher_port: int
+    watcher_max_pending: int
     wireguard_port: int
     endpoint: str
 
@@ -64,6 +65,7 @@ def _tang(data: dict) -> Tang:
         tpm2=fields.flag(section, "tpm2", where),
         address=fields.ipv4(section, "address", where),
         watcher_port=fields.integer(section, "watcher_port", where),
+        watcher_max_pending=fields.integer(section, "watcher_max_pending", where),
         wireguard_port=fields.integer(section, "wireguard_port", where),
         endpoint=fields.text(section, "endpoint", where),
     )

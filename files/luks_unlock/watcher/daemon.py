@@ -1,3 +1,4 @@
+import errno
 import json
 import selectors
 import socket
@@ -21,12 +22,23 @@ from luks_unlock.watcher import (
 )
 
 TICK_SECONDS = 1
+DESCRIPTORS_EXHAUSTED = (errno.EMFILE, errno.ENFILE)
 
 
 @dataclass(frozen=True)
 class Listener:
     sock: socket.socket
     transport: str
+
+
+@dataclass
+class Intake:
+    selector: selectors.BaseSelector
+    listeners: list[Listener]
+    limit: int
+    open: bool
+    exhausted: bool
+    retry_at: float
 
 
 def tor_ports(settings: Settings) -> list[int]:
@@ -97,30 +109,80 @@ def reconcile(ctx: dispatch.Context, runner: Runner) -> None:
         effects.prune(ctx.settings, effects.wanted(ctx.settings, data), runner)
 
 
+def reconciled(ctx: dispatch.Context, runner: Runner) -> str:
+    try:
+        reconcile(ctx, runner)
+    except (LuksUnlockError, OSError) as exc:
+        return f"open_paths not reconciled ({exc})"
+    return "open_paths reconciled"
+
+
 def guarded(ctx: dispatch.Context, runner: Runner, step: Callable[[], None]) -> None:
     try:
         step()
     except (LuksUnlockError, OSError) as exc:
-        reason = f"watcher event failed, open_paths reconciled: {exc}"
+        restored = reconciled(ctx, runner)
+        reason = f"watcher event failed, {restored}: {exc}"
         effects.host_alarm(ctx.settings, reason, runner)
-        reconcile(ctx, runner)
+
+
+def pause(intake: Intake) -> None:
+    if intake.open:
+        for listener in intake.listeners:
+            intake.selector.unregister(listener.sock)
+        intake.open = False
+
+
+def resume(intake: Intake, now: float) -> None:
+    if intake.open or now < intake.retry_at:
+        return
+    if connections.pending(intake.selector) < intake.limit:
+        for listener in intake.listeners:
+            intake.selector.register(listener.sock, selectors.EVENT_READ, listener)
+        intake.open = True
+
+
+def starve(ctx: dispatch.Context, intake: Intake, runner: Runner, exc: OSError) -> None:
+    pause(intake)
+    intake.retry_at = time.time() + TICK_SECONDS
+    if not intake.exhausted:
+        intake.exhausted = True
+        reason = f"watcher out of file descriptors, accepting paused: {exc}"
+        effects.host_alarm(ctx.settings, reason, runner)
+
+
+def admit(
+    ctx: dispatch.Context, intake: Intake, listener: Listener, runner: Runner
+) -> None:
+    if not intake.open:
+        return
+    try:
+        conn, peer = listener.sock.accept()
+    except OSError as exc:
+        if exc.errno not in DESCRIPTORS_EXHAUSTED:
+            raise
+        starve(ctx, intake, runner, exc)
+        return
+    intake.exhausted = False
+    connections.register(intake.selector, conn, route_of(listener, peer), time.time())
+    if connections.pending(intake.selector) >= intake.limit:
+        pause(intake)
 
 
 def on_ready(
     ctx: dispatch.Context,
-    selector: selectors.BaseSelector,
+    intake: Intake,
     key: selectors.SelectorKey,
     runner: Runner,
 ) -> None:
     if key.data is None:
         journal_event(ctx, key.fileobj.readline(), runner)
     elif isinstance(key.data, Listener):
-        conn, peer = key.data.sock.accept()
-        connections.register(selector, conn, route_of(key.data, peer), time.time())
+        admit(ctx, intake, key.data, runner)
     else:
         line = connections.receive(key.fileobj, key.data)
         if line is not None:
-            selector.unregister(key.fileobj)
+            intake.selector.unregister(key.fileobj)
             connections.answer(ctx, key.fileobj, key.data.route, line, runner)
 
 
@@ -133,15 +195,26 @@ def expire(
         guarded(ctx, runner, answer)
 
 
+def cycle(ctx: dispatch.Context, intake: Intake, runner: Runner) -> None:
+    for key, _ in intake.selector.select(TICK_SECONDS):
+        guarded(ctx, runner, partial(on_ready, ctx, intake, key, runner))
+    expire(ctx, intake.selector, runner)
+    resume(intake, time.time())
+
+
 def run(ctx: dispatch.Context, runner: Runner) -> None:
     reconcile(ctx, runner)
-    selector = selectors.DefaultSelector()
-    for listener in listeners(ctx):
-        selector.register(listener.sock, selectors.EVENT_READ, listener)
+    intake = Intake(
+        selector=selectors.DefaultSelector(),
+        listeners=listeners(ctx),
+        limit=ctx.settings.tang.watcher_max_pending,
+        open=False,
+        exhausted=False,
+        retry_at=0.0,
+    )
+    resume(intake, time.time())
     follower = journal.follow()
-    selector.register(follower.stdout, selectors.EVENT_READ, None)
+    intake.selector.register(follower.stdout, selectors.EVENT_READ, None)
     while follower.poll() is None:
-        for key, _ in selector.select(TICK_SECONDS):
-            guarded(ctx, runner, partial(on_ready, ctx, selector, key, runner))
-        expire(ctx, selector, runner)
+        cycle(ctx, intake, runner)
     raise LuksUnlockError("The journal follower ended; the watcher stops.")

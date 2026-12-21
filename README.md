@@ -17,7 +17,7 @@ and has no default: a missing key fails the deploy and names the key.
 
 | Key | Meaning |
 |---|---|
-| `tang.host`, `tang.tpm2`, `tang.address`, `tang.watcher_port`, `tang.wireguard_port`, `tang.endpoint` | Tang host, whether it has a TPM2, its WireGuard address, the watcher channel port, the `wg-luks` listen port and the public `host:port` peers dial |
+| `tang.host`, `tang.tpm2`, `tang.address`, `tang.watcher_port`, `tang.watcher_max_pending`, `tang.wireguard_port`, `tang.endpoint` | Tang host, whether it has a TPM2, its WireGuard address, the watcher channel port, how many connections the watcher holds open while they send (it stops accepting above that until one ends), the `wg-luks` listen port and the public `host:port` peers dial |
 | `alarm_target` | Template unit prefix ending in `@` (e.g. `sys-ctl-alm-compose@`); every alarm is also a journal line |
 | `servers.<name>` | `lost`, `transport` (`wireguard` or `tor`), `site`, `lan_address`, `mac`, `dropbear_host_key`, `tang_port`, `window_minutes`, `grace_minutes`, `retry_seconds`, `daily_limit`, and `wireguard.{transport_address,watcher_address}` or `tor.watcher_port` |
 | `probes.<name>` | `endpoint` (public IP or pinned DDNS name), `tunnel_address`, `relay_address`, `watcher_public_key`, `boot_grace_minutes` (probe uptime before a running server counts as seen) |
