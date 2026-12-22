@@ -26,11 +26,25 @@ def integer(data: dict, key: str, where: str) -> int:
     return value
 
 
-def text(data: dict, key: str, where: str) -> str:
+def sequence(data: dict, key: str, where: str) -> list:
     value = require(data, key, where)
-    if not isinstance(value, str) or not value.strip():
-        raise LuksUnlockError(f"Key {where}.{key} must be a non-empty string.")
+    if not isinstance(value, list):
+        raise LuksUnlockError(f"Key {where}.{key} must be a list.")
+    return value
+
+
+def string(data: dict, key: str, where: str) -> str:
+    value = require(data, key, where)
+    if not isinstance(value, str):
+        raise LuksUnlockError(f"Key {where}.{key} must be a string.")
     return value.strip()
+
+
+def text(data: dict, key: str, where: str) -> str:
+    value = string(data, key, where)
+    if not value:
+        raise LuksUnlockError(f"Key {where}.{key} must be a non-empty string.")
+    return value
 
 
 def flag(data: dict, key: str, where: str) -> bool:

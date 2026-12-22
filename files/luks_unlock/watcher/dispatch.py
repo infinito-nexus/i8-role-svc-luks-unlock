@@ -47,7 +47,7 @@ def _tamper(call: Call) -> events.Outcome:
 
 
 def _failed(call: Call) -> events.Outcome:
-    fields.require(call.payload, "paths", "payload")
+    fields.sequence(call.payload, "paths", "payload")
     result = events.on_failed_update(call.sender, call.payload, call.now)
     return events.merge([result, events.outcome(_digest_anomaly(call))])
 

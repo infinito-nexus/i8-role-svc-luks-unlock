@@ -15,7 +15,8 @@ LEFT_AS = {"delete": "kept", "add": "missing"}
 
 def alarm_line(alarm: events.Alarm) -> str:
     at = datetime.fromtimestamp(alarm.at, UTC).isoformat(timespec="seconds")
-    return f"luks-unlock-alarm: server={alarm.server} at={at} reason={alarm.reason}"
+    line = f"luks-unlock-alarm: server={alarm.server} at={at} reason={alarm.reason}"
+    return "".join(char if char.isprintable() else "?" for char in line)
 
 
 def _escape(text: str, runner: Runner) -> str:

@@ -50,7 +50,7 @@ def encode(kind: str, payload: dict) -> bytes:
 def decode(line: bytes) -> tuple[str, dict]:
     try:
         message = json.loads(line)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise LuksUnlockError("Watcher message is no JSON.") from exc
     kind = fields.text(message, "kind", "message")
     payload = fields.mapping(

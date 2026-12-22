@@ -16,15 +16,12 @@ def load_config(path: Path) -> list[dict]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise LuksUnlockError(f"Probe config {path} is unreadable or no JSON.") from exc
-    servers = fields.require(data, "servers", str(path))
-    if not isinstance(servers, list):
-        raise LuksUnlockError(f"Key {path}.servers must be a list.")
     return [
         {
             "lan_address": fields.ipv4(entry, "lan_address", f"{path}.servers"),
             "key_type": fields.text(entry, "key_type", f"{path}.servers"),
         }
-        for entry in servers
+        for entry in fields.sequence(data, "servers", str(path))
     ]
 
 

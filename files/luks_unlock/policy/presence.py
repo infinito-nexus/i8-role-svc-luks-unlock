@@ -2,6 +2,8 @@ import ipaddress
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from luks_unlock import fields
+
 
 @dataclass(frozen=True)
 class Presence:
@@ -27,8 +29,8 @@ def _key(text: str) -> tuple[str, ...]:
 def check(pinned_key: str, pinned_mac: str, observed: dict | None) -> Presence:
     if observed is None:
         return Presence(waiting=False, present=False)
-    key = _key(str(observed["host_key"]))
-    mac = str(observed["mac"]).lower()
+    key = _key(fields.string(observed, "host_key", "payload.servers"))
+    mac = fields.string(observed, "mac", "payload.servers").lower()
     present = bool(key) and key == _key(pinned_key) and mac == pinned_mac.lower()
     return Presence(waiting=True, present=present)
 

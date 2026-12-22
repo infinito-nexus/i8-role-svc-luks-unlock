@@ -100,7 +100,7 @@ def endpoint_lookup(settings: Settings, runner: Runner) -> Callable[[str], str]:
 def resolve(name: str) -> set[str]:
     try:
         return {str(info[4][0]) for info in socket.getaddrinfo(name, None)}
-    except OSError:
+    except (OSError, UnicodeError):
         return set()
 
 
