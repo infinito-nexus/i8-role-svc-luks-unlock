@@ -2,7 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.nft.lab import INSIDE, INSIDE_HOST, KEY_HOST, TANG
+from tests.integration.nft.lab import (
+    INSIDE,
+    INSIDE_HOST,
+    INSIDE_PORT,
+    KEY_HOST,
+    TANG,
+)
 
 TRANSPORT, WATCHER, PROBE = "10.77.1.10", "10.77.2.10", "10.77.3.1"
 ALPHA, BETA, CHANNEL, SSH = 7501, 7502, 7400, 22
@@ -54,3 +60,9 @@ def test_tang_ports_are_shut_over_ipv6_too(lab):
     open_path(lab, TANG, BETA)
     assert lab.reaches("::1", "::1", SSH, KEY_HOST)
     assert not lab.reaches("::1", "::1", BETA, KEY_HOST)
+
+
+@pytest.mark.parametrize("source", [TRANSPORT, WATCHER, PROBE])
+def test_no_peer_gets_through_the_key_host_to_other_machines(lab, source):
+    assert lab.reaches(INSIDE_HOST, TANG, SSH, INSIDE)
+    assert not lab.reaches(source, INSIDE_HOST, INSIDE_PORT)

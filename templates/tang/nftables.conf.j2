@@ -23,4 +23,9 @@ table inet luks_unlock {
         tcp dport {{ server.tang_port }} log prefix "{{ server.log_prefix }}" drop
 {% endfor %}
     }
+
+    chain forward {
+        type filter hook forward priority filter - 10; policy accept;
+        iifname "{{ LUKS_UNLOCK_WG_INTERFACE }}" drop
+    }
 }
