@@ -42,6 +42,7 @@
 - name: "🔒 Hand the authorization file to {{ LUKS_UNLOCK_TOR_USER }}"
   ansible.builtin.file:
     path: "{{ [LUKS_UNLOCK_TOR_AUTH_DIR, 'watcher.auth_private'] | path_join }}"
+    follow: false
     owner: "{{ LUKS_UNLOCK_TOR_USER }}"
     group: "{{ LUKS_UNLOCK_TOR_USER }}"
     mode: "0600"

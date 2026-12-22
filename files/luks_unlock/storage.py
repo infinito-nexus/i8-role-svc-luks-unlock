@@ -24,7 +24,8 @@ def publish(target: Path) -> None:
 
 
 def save(target: Path, content: bytes, mode: int) -> None:
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    scratch(target).unlink(missing_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     with os.fdopen(os.open(scratch(target), flags, mode), "wb") as handle:
         handle.write(content)
     publish(target)

@@ -42,6 +42,22 @@ def test_tor_auth_file_binds_the_key_to_the_watcher_onion(tmp_path, runner):
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
 
+@pytest.mark.parametrize(
+    "planted", ["watcher.auth_private", ".watcher.auth_private.new"]
+)
+def test_tor_auth_leaves_the_file_behind_a_planted_link_alone(
+    tmp_path, runner, planted
+):
+    watcher_key.ensure(tmp_path / "w", "tor", runner)
+    foreign, target = tmp_path / "foreign", tmp_path / "auth" / "watcher.auth_private"
+    foreign.write_text("untouched")
+    target.parent.mkdir()
+    target.with_name(planted).symlink_to(foreign)
+    watcher_key.tor_auth(tmp_path / "w", "abc.onion", target)
+    assert foreign.read_text() == "untouched"
+    assert not target.is_symlink()
+
+
 def test_tor_auth_without_key_fails(tmp_path):
     with pytest.raises(LuksUnlockError, match=r"tor\.key"):
         watcher_key.tor_auth(tmp_path, "abc.onion", tmp_path / "x")
