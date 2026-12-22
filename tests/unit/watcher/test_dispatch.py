@@ -1,6 +1,7 @@
 import json
 
-from luks_unlock.watcher import channel, dispatch, protocol, state
+from luks_unlock.policy import history
+from luks_unlock.watcher import channel, dispatch, events, protocol, state
 
 NOW = 100 * 86400.0
 SEEN = {
@@ -47,6 +48,38 @@ def test_waiting_server_under_the_same_probe_boot_is_a_single_outage(ctx):
     _, result = presence(ctx, "boot-1", SEEN)
     assert result.opened == []
     assert "single outage" in result.alarms[0].reason
+
+
+def confirm(ctx, payload):
+    with state.locked(ctx.state_path) as data:
+        for letter in "ab":
+            events.on_export(data, "beta", history.Entry(letter * 64, 60))
+    line = protocol.encode("confirm", {"source": "boot", **payload})
+    return dispatch.handle(ctx, channel.Route("tor", "7402"), line, NOW)
+
+
+def exported(ctx):
+    entries = stored(ctx)["history"]["beta"]["entries"]
+    return [entry["sha256"][0] for entry in entries]
+
+
+def test_confirm_with_a_digest_settles_that_transport_config(ctx):
+    reply, result = confirm(ctx, {"transport_config_sha256": "b" * 64})
+    assert (reply, result.alarms) == ({"ok": True}, [])
+    assert exported(ctx) == ["b"]
+
+
+def test_confirm_of_a_server_without_transport_is_taken_and_changes_nothing(ctx):
+    reply, result = confirm(ctx, {})
+    assert (reply, result) == ({"ok": True}, events.outcome([]))
+    assert exported(ctx) == ["a", "b"]
+
+
+def test_confirm_with_a_null_digest_is_refused_with_an_alarm(ctx):
+    reply, result = confirm(ctx, {"transport_config_sha256": None})
+    assert reply["ok"] is False
+    assert len(result.alarms) == 1
+    assert exported(ctx) == ["a", "b"]
 
 
 def test_confirm_without_digest_is_refused_and_names_the_key(ctx):

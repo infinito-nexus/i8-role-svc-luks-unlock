@@ -53,6 +53,8 @@ def _failed(call: Call) -> events.Outcome:
 
 
 def _confirm(call: Call) -> events.Outcome:
+    if DIGEST not in call.payload:
+        return events.outcome([])
     sha256 = fields.text(call.payload, DIGEST, "payload")
     return events.on_confirm(call.data, call.sender, sha256, call.now)
 
