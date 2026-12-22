@@ -99,7 +99,7 @@ def _server(name: str, data: dict) -> Server:
         site=fields.text(data, "site", where),
         lan_address=fields.ipv4(data, "lan_address", where),
         mac=fields.mac(data, "mac", where),
-        dropbear_host_key=fields.text(data, "dropbear_host_key", where),
+        dropbear_host_key=fields.host_key(data, "dropbear_host_key", where),
         tang_port=fields.integer(data, "tang_port", where),
         window_minutes=fields.integer(data, "window_minutes", where),
         grace_minutes=fields.integer(data, "grace_minutes", where),

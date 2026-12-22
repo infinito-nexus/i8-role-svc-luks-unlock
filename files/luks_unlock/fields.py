@@ -4,6 +4,10 @@ import re
 from luks_unlock.errors import LuksUnlockError
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
+HOST_KEY = re.compile(
+    r"(?<!\S)(?P<type>ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))\s+"
+    r"(?P<blob>AAAA[A-Za-z0-9+/]+=*)(?!\S)"
+)
 MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 
 
@@ -76,6 +80,16 @@ def mac(data: dict, key: str, where: str) -> str:
     if not MAC.fullmatch(value):
         raise LuksUnlockError(f"Key {where}.{key} must be a MAC address.")
     return value
+
+
+def host_key(data: dict, key: str, where: str) -> str:
+    found = HOST_KEY.search(text(data, key, where))
+    if found is None:
+        raise LuksUnlockError(
+            f"Key {where}.{key} must hold a public host key such as "
+            "'ssh-ed25519 AAAA...', no path and no fingerprint."
+        )
+    return " ".join(found.group("type", "blob"))
 
 
 def name(value: str, where: str) -> str:

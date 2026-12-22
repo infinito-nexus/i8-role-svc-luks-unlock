@@ -63,6 +63,36 @@ def test_shared_tang_port_is_refused(raw):
         settings_module.parse(raw)
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "ssh-ed25519 AAAAalpha",
+        "192.168.1.10 ssh-ed25519 AAAAalpha",
+        "|1|c2FsdA==|aGFzaA== ssh-ed25519 AAAAalpha root@alpha",
+    ],
+)
+def test_host_key_is_read_from_any_usual_line(raw, line):
+    raw["servers"]["alpha"]["dropbear_host_key"] = line
+    server = settings_module.parse(raw).servers["alpha"]
+    assert server.dropbear_host_key == "ssh-ed25519 AAAAalpha"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "AAAAalpha",
+        "256 SHA256:abcdef root@alpha (ED25519)",
+        "ssh-ed25519",
+        "ssh-ed25519 /etc/dropbear/key",
+        "ssh-unknown AAAAalpha",
+    ],
+)
+def test_host_key_the_probe_cannot_ask_for_is_refused(raw, line):
+    raw["servers"]["alpha"]["dropbear_host_key"] = line
+    with pytest.raises(LuksUnlockError, match=r"alpha\.dropbear_host_key"):
+        settings_module.parse(raw)
+
+
 def test_alarm_target_must_leave_room_for_the_alarm(raw):
     room = settings_module.UNIT_NAME_BYTES - settings_module.ALARM_INSTANCE_MIN_BYTES
     longest = "a" * (room - len("@.service")) + "@"
