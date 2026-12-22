@@ -60,8 +60,8 @@ def _held(path: Path) -> Iterator[TextIO]:
 @contextmanager
 def locked(path: Path) -> Iterator[dict]:
     with _held(path) as handle:
-        before = handle.read()
         try:
+            before = handle.read()
             data = _validate(path, json.loads(before))
         except ValueError as exc:
             raise LuksUnlockError(f"State file {path} holds no valid JSON.") from exc

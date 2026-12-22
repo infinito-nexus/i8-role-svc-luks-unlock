@@ -97,7 +97,11 @@ def prune(settings: Settings, keep: set[str], runner: Runner) -> None:
 
 def apply(settings: Settings, outcome: events.Outcome, runner: Runner) -> None:
     if outcome.closed:
-        closed = {firewall.element(settings, *item) for item in outcome.closed}
+        closed = {
+            firewall.element(settings, server, path)
+            for server, path in outcome.closed
+            if server in settings.servers
+        }
         for element in sorted(closed & _listed(settings, runner)):
             _change(settings, "delete", element, runner)
     for item in outcome.opened:
