@@ -40,17 +40,30 @@ def test_report_lists_every_site_server_with_what_answered(tmp_path):
     }
 
 
+def keyscan_only(text):
+    return lambda argv: text if argv[0] == "ssh-keyscan" else ""
+
+
 def test_answer_without_neighbour_entry_reports_no_mac():
-    answers = {("ssh-keyscan", "192.168.1.10"): "192.168.1.10 ssh-ed25519 AAAAx\n"}
-
-    def keyscan_only(argv):
-        key = (argv[0], argv[-1])
-        return {key: "", **answers}[key]
-
-    assert probe.observe(keyscan_only, SERVERS[0]) == {
+    text = (
+        "192.168.1.10 ssh-ed25519 AAAAx\n# 192.168.1.10:22 SSH-2.0-dropbear_2024.86\n"
+    )
+    assert probe.observe(keyscan_only(text), SERVERS[0]) == {
         "host_key": "ssh-ed25519 AAAAx",
         "mac": "",
     }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "192.168.1.10 ssh-ed25519 AAAAx\n# 192.168.1.10:22 SSH-2.0-OpenSSH_9.9\n",
+        "# 192.168.1.10:22 SSH-2.0-dropbear\n192.168.1.10: Connection closed by host\n",
+        "192.168.1.10 ssh-ed25519 AAAAx\n# 192.168.1.11:22 SSH-2.0-dropbear\n",
+    ],
+)
+def test_only_the_dropbear_of_the_server_counts_as_waiting(text):
+    assert probe.observe(keyscan_only(text), SERVERS[0]) is None
 
 
 def test_config_missing_key_type_names_it(tmp_path):

@@ -8,6 +8,7 @@ from luks_unlock.errors import LuksUnlockError
 Look = Callable[[list[str]], str]
 KEYSCAN_TIMEOUT = "5"
 KEYSCAN_FIELDS = 3
+DROPBEAR = "SSH-2.0-dropbear"
 
 
 def load_config(path: Path) -> list[dict]:
@@ -28,10 +29,13 @@ def load_config(path: Path) -> list[dict]:
 
 
 def _host_key(look: Look, server: dict) -> str | None:
-    argv = ["ssh-keyscan", "-T", KEYSCAN_TIMEOUT, "-t", server["key_type"]]
-    for line in look([*argv, server["lan_address"]]).splitlines():
-        words = line.split()
-        if len(words) >= KEYSCAN_FIELDS and not line.startswith("#"):
+    address = server["lan_address"]
+    argv = ["ssh-keyscan", "-T", KEYSCAN_TIMEOUT, "-t", server["key_type"], address]
+    lines = look(argv).splitlines()
+    if not any(line.startswith(f"# {address}:22 {DROPBEAR}") for line in lines):
+        return None
+    for words in map(str.split, lines):
+        if len(words) >= KEYSCAN_FIELDS and words[0] == address:
             return f"{words[1]} {words[2]}"
     return None
 

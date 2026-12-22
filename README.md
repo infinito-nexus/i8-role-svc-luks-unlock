@@ -62,9 +62,10 @@ ruff check files filter_plugins tests
 ansible-lint tasks vars meta
 ```
 
-The tests in `tests/integration` run the real `nft`, `systemd-analyze` and `tor` in network
-namespaces of their own and leave the host's firewall alone. They need root and are skipped
-without it; `--no-skips`, given together with that folder, turns a skipped test into a failure:
+The tests in `tests/integration` run the real programs, such as `nft`, `tor` and
+`systemd-analyze`, in network namespaces of their own and leave the host alone. They need root
+and are skipped without it; `--no-skips`, given together with that folder, turns a skipped test
+into a failure:
 
 ```sh
 sudo python3 -m pytest tests/integration -q --no-skips
