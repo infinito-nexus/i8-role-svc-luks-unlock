@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -12,10 +13,12 @@ INSIDE = ["ip", "netns", "exec", HOST]
 KEYGEN = {
     "dropbear": ["dropbearkey", "-t", "ed25519", "-f"],
     "sshd": ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f"],
+    "garbled": ["touch"],
 }
 SERVE = {
     "dropbear": ["dropbear", "-F", "-E", "-p", "22", "-r"],
     "sshd": ["/usr/sbin/sshd", "-D", "-e", "-f", "/dev/null", "-p", "22", "-h"],
+    "garbled": [sys.executable, str(Path(__file__).with_name("garbled.py"))],
 }
 
 
@@ -39,7 +42,8 @@ def answering(request, lan_host, tmp_path):
     subprocess.run([*KEYGEN[request.param], key], check=True, capture_output=True)
     server = subprocess.Popen([*INSIDE, *SERVE[request.param], key])
     deadline = time.monotonic() + 10
-    while not look(["ssh-keyscan", "127.0.0.1"]):
+    probing = [*INSIDE, "ssh-keyscan", "127.0.0.1"]
+    while not subprocess.run(probing, capture_output=True, check=False).stderr:
         assert time.monotonic() < deadline
     yield request.param
     server.terminate()
@@ -53,6 +57,11 @@ def test_a_waiting_initramfs_is_seen(answering):
 
 @pytest.mark.parametrize("answering", ["sshd"], indirect=True)
 def test_a_running_server_is_not_waiting(answering):
+    assert probe.observe(look, SERVER) is None
+
+
+@pytest.mark.parametrize("answering", ["garbled"], indirect=True)
+def test_a_garbled_banner_does_not_stop_the_probe(answering):
     assert probe.observe(look, SERVER) is None
 
 
