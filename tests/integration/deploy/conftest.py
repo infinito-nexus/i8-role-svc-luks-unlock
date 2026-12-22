@@ -44,7 +44,7 @@ class Deploy:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
-    def run(self, host: str, tasks: str, fails: str = "", **task_vars) -> set[str]:
+    def run(self, host: str, tasks: str, fails: str | bool = "", **task_vars) -> set:
         self.write("systemctl.log")
         settings = "{{ LUKS_UNLOCK_SETTINGS_RAW | luks_unlock_settings }}"
         role = {"name": str(REPO), "tasks_from": tasks}
@@ -60,7 +60,7 @@ class Deploy:
         self._play(fails)
         return set(self.log.read_text().splitlines())
 
-    def _play(self, fails: str) -> None:
+    def _play(self, fails: str | bool) -> None:
         names = ["tang", *self.raw["servers"], *self.raw["probes"]]
         hosts = {name: {"ansible_connection": "local"} for name in names}
         hosts |= dict.fromkeys(self.offline, UNREACHABLE)
@@ -69,7 +69,7 @@ class Deploy:
         environment = os.environ | {
             "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
             "SYSTEMCTL_LOG": str(self.log),
-            "SYSTEMCTL_FAILS": fails,
+            "SYSTEMCTL_FAILS": str(fails),
             "STARTS": str(self.root / "starts"),
             "SYSTEMD_DIR": self.variables["LUKS_UNLOCK_SYSTEMD_DIR"],
             "LOST_SERVERS": json.dumps(self.lost),

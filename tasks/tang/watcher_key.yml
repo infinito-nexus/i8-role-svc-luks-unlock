@@ -9,8 +9,14 @@
       - --transport
       - "{{ luks_unlock_settings.servers[luks_unlock_server].transport }}"
   delegate_to: "{{ luks_unlock_server }}"
+  ignore_unreachable: true
   register: luks_unlock_watcher_public
   changed_when: false
+
+- name: "📝 Remember a server that does not answer, its key stays the registered one"
+  ansible.builtin.set_fact:
+    luks_unlock_away: "{{ luks_unlock_away + [luks_unlock_server] }}"
+  when: luks_unlock_watcher_public is unreachable
 
 - name: "📥 Register the watcher key of {{ luks_unlock_server }}"
   ansible.builtin.command:
@@ -19,9 +25,12 @@
   changed_when: luks_unlock_registered.stdout == 'changed'
   failed_when: >-
     luks_unlock_registered.rc != 0 and 'revoked' not in luks_unlock_registered.stderr
+  when: luks_unlock_watcher_public is not unreachable
 
 - name: "🔁 Rotate the revoked watcher key of {{ luks_unlock_server }} and register it again"
-  when: luks_unlock_registered.rc != 0
+  when:
+    - luks_unlock_watcher_public is not unreachable
+    - luks_unlock_registered.rc != 0
   block:
     - name: "🔑 Make a new watcher key on {{ luks_unlock_server }}"
       ansible.builtin.command:
