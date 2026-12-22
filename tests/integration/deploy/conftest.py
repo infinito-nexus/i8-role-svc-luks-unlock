@@ -59,6 +59,7 @@ class Deploy:
             "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
             "SYSTEMCTL_LOG": str(self.log),
             "SYSTEMCTL_FAILS": fails,
+            "ANSIBLE_PIPELINING": "True",
             "ANSIBLE_FILTER_PLUGINS": str(REPO / "filter_plugins"),
         }
         done = subprocess.run(

@@ -40,14 +40,15 @@ def answering(request, lan_host, tmp_path):
     Path("/run/sshd").mkdir(exist_ok=True)
     key = str(tmp_path / "host_key")
     subprocess.run([*KEYGEN[request.param], key], check=True, capture_output=True)
-    server = subprocess.Popen([*INSIDE, *SERVE[request.param], key])
-    deadline = time.monotonic() + 10
     probing = [*INSIDE, "ssh-keyscan", "127.0.0.1"]
-    while not subprocess.run(probing, capture_output=True, check=False).stderr:
-        assert time.monotonic() < deadline
-    yield request.param
-    server.terminate()
-    server.wait()
+    deadline = time.monotonic() + 10
+    with subprocess.Popen([*INSIDE, *SERVE[request.param], key]) as server:
+        try:
+            while not subprocess.run(probing, capture_output=True, check=False).stderr:
+                assert time.monotonic() < deadline
+            yield request.param
+        finally:
+            server.terminate()
 
 
 @pytest.mark.parametrize("answering", ["dropbear"], indirect=True)
