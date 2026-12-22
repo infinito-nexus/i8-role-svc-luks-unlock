@@ -27,6 +27,7 @@ class Deploy:
         self.variables = {
             "LUKS_UNLOCK_TOR_USER": "root",
             "LUKS_UNLOCK_CLI": str(HERE / "cli.sh"),
+            "LUKS_UNLOCK_UNIT_STARTED": str(REPO / "files" / "unit-started.sh"),
             "LUKS_UNLOCK_TANGD": "/usr/libexec/tangd",
             "ansible_python_interpreter": sys.executable,
         }
@@ -34,6 +35,7 @@ class Deploy:
             (root / name.lower()).mkdir()
             self.variables[f"LUKS_UNLOCK_{name}_DIR"] = str(root / name.lower())
         (root / "bin").mkdir()
+        (root / "starts").mkdir()
         for name in STUBS:
             (root / "bin" / name).symlink_to(HERE / f"{name}.sh")
 
@@ -68,6 +70,7 @@ class Deploy:
             "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
             "SYSTEMCTL_LOG": str(self.log),
             "SYSTEMCTL_FAILS": fails,
+            "STARTS": str(self.root / "starts"),
             "SYSTEMD_DIR": self.variables["LUKS_UNLOCK_SYSTEMD_DIR"],
             "LOST_SERVERS": json.dumps(self.lost),
             "ANSIBLE_PIPELINING": "True",

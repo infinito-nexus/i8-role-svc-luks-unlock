@@ -1,26 +1,31 @@
 ---
-- name: "🔍 Read the files {{ unit_name }} starts with"
-  ansible.builtin.command:
-    argv: "{{ ['sha256sum', '--'] + unit_inputs }}"
-  register: luks_unlock_unit_inputs
+- name: "🔍 Read the running start of {{ unit_name }} and the files it reads"
+  ansible.builtin.command: &started
+    argv: "{{ ['sh', LUKS_UNLOCK_UNIT_STARTED, unit_name] + unit_inputs }}"
+  register: luks_unlock_unit_found
   changed_when: false
 
-- name: "⚖️ Compare them with its last start"
-  ansible.builtin.copy: &started
-    content: "{{ luks_unlock_unit_inputs.stdout }}\n"
+- name: "⚖️ Compare both with the last deploy"
+  ansible.builtin.copy: &note
+    content: "{{ luks_unlock_unit_found.stdout }}\n"
     dest: "{{ [LUKS_UNLOCK_STARTED_DIR, unit_name] | path_join }}"
     owner: root
     group: root
     mode: "0600"
   check_mode: true
-  register: luks_unlock_unit_started
+  register: luks_unlock_unit_noted
 
 - name: "🚿 Start {{ unit_name }}, again when one of them differs"
   ansible.builtin.systemd_service:
     name: "{{ unit_name }}"
-    state: "{{ 'restarted' if luks_unlock_unit_started is changed else 'started' }}"
+    state: "{{ 'restarted' if luks_unlock_unit_noted is changed else 'started' }}"
     enabled: true
     daemon_reload: true
 
-- name: "📄 Remember what {{ unit_name }} started with"
-  ansible.builtin.copy: *started
+- name: "🔍 Read the start of {{ unit_name }} that runs now"
+  ansible.builtin.command: *started
+  register: luks_unlock_unit_found
+  changed_when: false
+
+- name: "📄 Remember it for the next deploy"
+  ansible.builtin.copy: *note

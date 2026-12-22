@@ -49,10 +49,18 @@ def test_second_deploy_keeps_the_tunnels_up(tunnel):
 
 def test_removed_peer_goes_even_when_the_first_deploy_broke_off(tunnel):
     tunnel.run("tang", "wireguard.yml", **KEY_HOST_WG)
-    tunnel.write("etc/wg-peers.conf", "beta")
+    tunnel.write("etc/wg-peers.conf", "alpha, beta and gamma")
     name = "luks-unlock-wg.service"
     tunnel.run("tang", "wireguard.yml", fails=name, **KEY_HOST_WG)
+    tunnel.write("etc/wg-peers.conf", "alpha and beta")
     assert tunnel.run("tang", "wireguard.yml", **KEY_HOST_WG) == {WG}
+
+
+def test_unit_that_started_outside_a_deploy_starts_again_once(tunnel):
+    tunnel.run("tang", "wireguard.yml", **KEY_HOST_WG)
+    tunnel.write("starts/luks-unlock-wg.service", "restart\nboot\n")
+    assert tunnel.run("tang", "wireguard.yml", **KEY_HOST_WG) == {WG}
+    assert tunnel.run("tang", "wireguard.yml", **KEY_HOST_WG) == set()
 
 
 def test_second_deploy_keeps_the_tang_sockets_open(deploy):
