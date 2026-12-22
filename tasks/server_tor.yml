@@ -10,6 +10,7 @@
   ansible.builtin.file:
     path: "{{ directory }}"
     state: directory
+    follow: false
     owner: "{{ LUKS_UNLOCK_TOR_USER }}"
     group: "{{ LUKS_UNLOCK_TOR_USER }}"
     mode: "0700"

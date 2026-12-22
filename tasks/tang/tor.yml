@@ -6,23 +6,26 @@
     shell: /usr/sbin/nologin
     create_home: false
 
-- name: "📁 Create the Tor data directories"
+- name: "📁 Create the Tor data directory and one per onion service"
   ansible.builtin.file:
     path: "{{ directory }}"
     state: directory
+    follow: false
     owner: "{{ LUKS_UNLOCK_TOR_USER }}"
     group: "{{ LUKS_UNLOCK_TOR_USER }}"
     mode: "0700"
-  loop:
-    - "{{ LUKS_UNLOCK_TOR_DIR }}"
-    - "{{ [LUKS_UNLOCK_TOR_DIR, 'data'] | path_join }}"
+  loop: >-
+    {{ [LUKS_UNLOCK_TOR_DIR, LUKS_UNLOCK_TOR_DIR ~ '/data']
+       + (LUKS_UNLOCK_TOR_SERVERS | product(['tang', 'watcher']) | map('join', '-')
+          | map('regex_replace', '^', LUKS_UNLOCK_TOR_DIR ~ '/luks-unlock-') | list) }}
   loop_control:
     loop_var: directory
 
-- name: "📁 Create one Tang and one watcher onion directory per Tor server"
+- name: "📁 Create the folder for the clients of every onion service"
   ansible.builtin.file:
     path: "{{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ onion.0 ~ '-' ~ onion.1, 'authorized_clients'] | path_join }}"
     state: directory
+    follow: false
     owner: "{{ LUKS_UNLOCK_TOR_USER }}"
     group: "{{ LUKS_UNLOCK_TOR_USER }}"
     mode: "0700"
