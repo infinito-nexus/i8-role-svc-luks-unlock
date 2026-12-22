@@ -44,6 +44,9 @@
   ansible.builtin.set_fact:
     luks_unlock_lost: "{{ (luks_unlock_keys.stdout | from_json).lost }}"
 
+- name: "🛑 Stop what still runs for servers that are lost or gone"
+  ansible.builtin.include_tasks: tang/retired.yml
+
 - name: "🔑 Collect each active server's watcher key"
   ansible.builtin.include_tasks: tang/watcher_key.yml
   loop: "{{ LUKS_UNLOCK_ACTIVE_SERVERS }}"
@@ -86,23 +89,6 @@
   loop: "{{ LUKS_UNLOCK_ACTIVE_SERVERS }}"
   loop_control:
     loop_var: luks_unlock_server
-
-- name: "🔍 Find the Tang sockets of lost servers"
-  ansible.builtin.stat:
-    path: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-tang-' ~ lost_server ~ '.socket'] | path_join }}"
-  loop: "{{ luks_unlock_lost }}"
-  loop_control:
-    loop_var: lost_server
-  register: luks_unlock_lost_sockets
-
-- name: "🛑 Stop the Tang socket of every lost server"
-  ansible.builtin.systemd_service:
-    name: "luks-unlock-tang-{{ found.lost_server }}.socket"
-    state: stopped
-    enabled: false
-  loop: "{{ luks_unlock_lost_sockets.results | selectattr('stat.exists') | list }}"
-  loop_control:
-    loop_var: found
 
 - name: "🧱 Deploy the firewall, the watcher, the window timer and the exports"
   ansible.builtin.include_tasks: tang/services.yml
