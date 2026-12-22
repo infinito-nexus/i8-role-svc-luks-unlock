@@ -23,7 +23,9 @@ def encrypt(runner: Runner, key: str, name: str, secret: bytes, target: Path) ->
 
 
 def decrypt(runner: Runner, source: Path) -> bytes:
-    return runner(["systemd-creds", "decrypt", str(source), "-"], b"")
+    name = source.name.removesuffix(".cred")
+    argv = ["systemd-creds", "decrypt", f"--name={name}", str(source), "-"]
+    return runner(argv, b"")
 
 
 def write_public(target: Path, text: str) -> None:
