@@ -5,26 +5,13 @@
     state: stopped
     enabled: false
 
-- name: "🔍 Find the Tang sockets and onion services of earlier deploys"
-  ansible.builtin.find:
-    paths: "{{ LUKS_UNLOCK_SYSTEMD_DIR }}"
-    patterns:
+- name: "🛑 Stop the Tang sockets and onion services of servers that are gone"
+  ansible.builtin.include_tasks: leftovers.yml
+  vars:
+    unit_patterns:
       - luks-unlock-tang-*.socket
       - luks-unlock-tor.service
-  register: luks_unlock_found_units
-
-- name: "🛑 Stop those that belong to no active server"
-  ansible.builtin.systemd_service:
-    name: "{{ unit }}"
-    state: stopped
-    enabled: false
-  loop: >-
-    {{ luks_unlock_found_units.files | map(attribute='path') | map('basename')
-       | difference(luks_unlock_active_units) | sort }}
-  loop_control:
-    loop_var: unit
-  vars:
-    luks_unlock_active_units: >-
+    active_units: >-
       {{ LUKS_UNLOCK_ACTIVE_SERVERS
          | map('regex_replace', '^(.*)$', 'luks-unlock-tang-\1.socket') | list
          + (['luks-unlock-tor.service'] if LUKS_UNLOCK_TOR_SERVERS else []) }}

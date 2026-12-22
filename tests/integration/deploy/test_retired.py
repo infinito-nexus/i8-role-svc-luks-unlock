@@ -35,3 +35,13 @@ def test_server_that_left_the_inventory_leaves_nothing_running(deploy):
 
 def test_the_socket_of_the_tang_package_does_not_listen(deploy):
     assert stopped(deploy, []) == {PACKAGED}
+
+
+def test_relay_of_a_server_that_left_the_site_gives_its_port_back(deploy):
+    deploy.write("lib/wg-up.sh")
+    deploy.write("state/public/wireguard/public.key", "PUBLIC=")
+    left_behind(deploy, "luks-unlock-relay-old.socket", "luks-unlock-relay-old.service")
+    calls = deploy.run("home", "probe.yml")
+    stops = {call for call in calls if call.startswith(("stop", "disable"))}
+    old = "luks-unlock-relay-old.socket"
+    assert stops == {f"stop {old}", f"disable {old}"}

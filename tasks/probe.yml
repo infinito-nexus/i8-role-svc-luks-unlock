@@ -58,6 +58,14 @@
   loop_control:
     loop_var: unit
 
+- name: "🛑 Stop the relays of servers that are gone"
+  ansible.builtin.include_tasks: leftovers.yml
+  vars:
+    unit_patterns: luks-unlock-relay-*.socket
+    active_units: >-
+      {{ LUKS_UNLOCK_SITE_SERVERS
+         | map('regex_replace', '^(.*)$', 'luks-unlock-relay-\1.socket') | list }}
+
 - name: "🚿 Start every relay socket"
   ansible.builtin.include_tasks: unit.yml
   loop: "{{ LUKS_UNLOCK_SITE_SERVERS }}"
