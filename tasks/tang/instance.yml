@@ -24,8 +24,8 @@
     credentials: "{{ luks_unlock_tang_creds.files | map(attribute='path') | sort }}"
 
 - name: "🚿 Start the Tang socket of {{ luks_unlock_server }}"
-  ansible.builtin.systemd_service:
-    name: "luks-unlock-tang-{{ luks_unlock_server }}.socket"
-    state: restarted
-    enabled: true
-    daemon_reload: true
+  ansible.builtin.include_tasks: unit.yml
+  vars:
+    unit_name: "luks-unlock-tang-{{ luks_unlock_server }}.socket"
+    unit_inputs:
+      - "{{ [LUKS_UNLOCK_SYSTEMD_DIR, unit_name] | path_join }}"

@@ -7,7 +7,6 @@
     group: root
     mode: "0700"
   loop:
-    - "{{ LUKS_UNLOCK_STATE_DIR }}"
     - "{{ LUKS_UNLOCK_KEY_DIR }}"
     - "{{ LUKS_UNLOCK_PUBLIC_DIR }}"
     - "{{ LUKS_UNLOCK_EXPORT_DIR }}"

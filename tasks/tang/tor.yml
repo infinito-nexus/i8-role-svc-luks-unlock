@@ -64,11 +64,14 @@
     tor_config: "{{ [LUKS_UNLOCK_TOR_DIR, 'torrc'] | path_join }}"
 
 - name: "🚿 Start the onion services"
-  ansible.builtin.systemd_service:
-    name: luks-unlock-tor.service
-    state: restarted
-    enabled: true
-    daemon_reload: true
+  ansible.builtin.include_tasks: unit.yml
+  vars:
+    unit_name: luks-unlock-tor.service
+    unit_inputs: >-
+      {{ [[LUKS_UNLOCK_SYSTEMD_DIR, unit_name] | path_join, [LUKS_UNLOCK_TOR_DIR, 'torrc'] | path_join]
+         + (LUKS_UNLOCK_TOR_SERVERS | product(['tang', 'watcher']) | map('join', '-')
+            | map('regex_replace', '^(.*)$',
+                  LUKS_UNLOCK_TOR_DIR ~ '/luks-unlock-\1/authorized_clients/client.auth') | list) }}
 
 - name: "⏳ Wait for every onion hostname"
   ansible.builtin.wait_for:

@@ -1,0 +1,26 @@
+---
+- name: "🔍 Read the files {{ unit_name }} starts with"
+  ansible.builtin.command:
+    argv: "{{ ['sha256sum', '--'] + unit_inputs }}"
+  register: luks_unlock_unit_inputs
+  changed_when: false
+
+- name: "⚖️ Compare them with its last start"
+  ansible.builtin.copy: &started
+    content: "{{ luks_unlock_unit_inputs.stdout }}\n"
+    dest: "{{ [LUKS_UNLOCK_STARTED_DIR, unit_name] | path_join }}"
+    owner: root
+    group: root
+    mode: "0600"
+  check_mode: true
+  register: luks_unlock_unit_started
+
+- name: "🚿 Start {{ unit_name }}, again when one of them differs"
+  ansible.builtin.systemd_service:
+    name: "{{ unit_name }}"
+    state: "{{ 'restarted' if luks_unlock_unit_started is changed else 'started' }}"
+    enabled: true
+    daemon_reload: true
+
+- name: "📄 Remember what {{ unit_name }} started with"
+  ansible.builtin.copy: *started

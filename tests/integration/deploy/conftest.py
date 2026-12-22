@@ -8,57 +8,69 @@ import pytest
 
 from tests.integration.render import REPO
 
-STUB = Path(__file__).with_name("systemctl.sh")
-PATHS = ("ETC", "LIB", "STATE", "SYSTEMD", "TOR", "TOR_CLIENT")
+HERE = Path(__file__).parent
+FOLDERS = ("ETC", "LIB", "STATE", "STARTED", "SYSTEMD", "TOR", "TOR_CLIENT")
+STUBS = ("systemctl", "usermod")
 
 
 class Deploy:
     def __init__(self, root: Path, raw: dict):
         self.root, self.raw = root, raw
         self.log = root / "systemctl.log"
-        self.variables = {"LUKS_UNLOCK_TOR_USER": "root"}
-        for name in PATHS:
-            path = root / name.lower()
-            path.mkdir()
-            self.variables[f"LUKS_UNLOCK_{name}_DIR"] = str(path)
-        (root / "bin").mkdir()
-        (root / "bin" / "systemctl").symlink_to(STUB)
-
-    def path(self, name: str) -> Path:
-        return Path(self.variables[f"LUKS_UNLOCK_{name}_DIR"])
-
-    def units(self, *names: str) -> None:
-        for name in names:
-            (self.path("SYSTEMD") / name).touch()
-
-    def run(self, tasks: str, **task_vars) -> list[str]:
-        self.log.write_text("")
-        settings = "{{ LUKS_UNLOCK_SETTINGS_RAW | luks_unlock_settings }}"
-        play = {
-            "hosts": "localhost",
-            "connection": "local",
-            "vars_files": [str(REPO / "vars" / "main.yml")],
-            "vars": {"luks_unlock_settings": settings, "luks_unlock_lost": []},
-            "tasks": [{"include_tasks": str(REPO / "tasks" / tasks)}],
+        self.variables = {
+            "LUKS_UNLOCK_TOR_USER": "root",
+            "LUKS_UNLOCK_CLI": str(HERE / "cli.sh"),
+            "LUKS_UNLOCK_TANGD": "/usr/libexec/tangd",
+            "ansible_connection": "local",
+            "ansible_python_interpreter": sys.executable,
         }
-        playbook = self.root / "play.yml"
-        playbook.write_text(json.dumps([play]))
-        extra = self.variables | {"LUKS_UNLOCK_SETTINGS_RAW": self.raw} | task_vars
-        self._play(["--extra-vars", json.dumps(extra), str(playbook)])
-        return self.log.read_text().splitlines()
+        for name in FOLDERS:
+            (root / name.lower()).mkdir()
+            self.variables[f"LUKS_UNLOCK_{name}_DIR"] = str(root / name.lower())
+        (root / "bin").mkdir()
+        for name in STUBS:
+            (root / "bin" / name).symlink_to(HERE / f"{name}.sh")
 
-    def _play(self, argv: list[str]) -> None:
-        command = [sys.executable, "-m", "ansible", "playbook", *argv]
+    def write(self, name: str, text: str = "") -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def run(self, host: str, tasks: str, fails: str = "", **task_vars) -> set[str]:
+        self.write("systemctl.log")
+        settings = "{{ LUKS_UNLOCK_SETTINGS_RAW | luks_unlock_settings }}"
+        role = {"name": str(REPO), "tasks_from": tasks}
+        play = {
+            "hosts": host,
+            "gather_facts": False,
+            "vars": {"luks_unlock_settings": settings, "luks_unlock_lost": []},
+            "tasks": [{"include_role": role}],
+        }
+        self.write("play.yml", json.dumps([play]))
+        extra = self.variables | {"LUKS_UNLOCK_SETTINGS_RAW": self.raw} | task_vars
+        self.write("extra.json", json.dumps(extra))
+        self._play(fails)
+        return set(self.log.read_text().splitlines())
+
+    def _play(self, fails: str) -> None:
+        hosts = ",".join(["tang", *self.raw["servers"], *self.raw["probes"]])
+        argv = ["-i", f"{hosts},", "-e", "@extra.json", "play.yml"]
         environment = os.environ | {
             "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
             "SYSTEMCTL_LOG": str(self.log),
+            "SYSTEMCTL_FAILS": fails,
             "ANSIBLE_FILTER_PLUGINS": str(REPO / "filter_plugins"),
-            "ANSIBLE_LOCALHOST_WARNING": "False",
         }
-        subprocess.run(command, env=environment, check=True, cwd=self.root)
+        done = subprocess.run(
+            [sys.executable, "-m", "ansible", "playbook", *argv],
+            env=environment,
+            check=False,
+            cwd=self.root,
+        )
+        assert bool(done.returncode) == bool(fails)
 
 
 @pytest.fixture
 def deploy(needs, raw, tmp_path):
-    needs()
+    needs("nft")
     return Deploy(tmp_path, raw)

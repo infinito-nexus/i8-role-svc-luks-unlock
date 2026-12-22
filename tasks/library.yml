@@ -39,10 +39,16 @@
   loop_control:
     loop_var: script
 
-- name: "📁 Create {{ LUKS_UNLOCK_ETC_DIR }}"
+- name: "📁 Create the root-only folders of every host kind"
   ansible.builtin.file:
-    path: "{{ LUKS_UNLOCK_ETC_DIR }}"
+    path: "{{ folder }}"
     state: directory
     owner: root
     group: root
     mode: "0700"
+  loop:
+    - "{{ LUKS_UNLOCK_ETC_DIR }}"
+    - "{{ LUKS_UNLOCK_STATE_DIR }}"
+    - "{{ LUKS_UNLOCK_STARTED_DIR }}"
+  loop_control:
+    loop_var: folder

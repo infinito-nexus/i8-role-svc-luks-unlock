@@ -5,6 +5,10 @@ case "$1" in
         echo "LoadState=loaded"
         echo "ActiveState=active"
         ;;
+    daemon-reload) ;;
     is-enabled) echo "enabled" ;;
-    *) echo "$*" >>"$SYSTEMCTL_LOG" ;;
+    *)
+        echo "$*" >>"$SYSTEMCTL_LOG"
+        test "$2" != "$SYSTEMCTL_FAILS"
+        ;;
 esac

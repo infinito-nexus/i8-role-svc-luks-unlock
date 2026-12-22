@@ -6,11 +6,16 @@ PACKAGED = "tangd.socket"
 
 
 def stopped(deploy, lost):
-    calls = deploy.run("tang/retired.yml", luks_unlock_lost=lost)
+    calls = deploy.run("tang", "tang/retired.yml", luks_unlock_lost=lost)
     halted = {call.split()[1] for call in calls if call.startswith("stop")}
     disabled = {call.split()[1] for call in calls if call.startswith("disable")}
     assert halted == disabled
     return halted
+
+
+def left_behind(deploy, *names):
+    for name in names:
+        deploy.write(f"systemd/{name}")
 
 
 @pytest.mark.parametrize(
@@ -18,12 +23,12 @@ def stopped(deploy, lost):
     [([], set()), (["alpha"], {ALPHA}), (["beta"], {BETA, TOR})],
 )
 def test_lost_server_leaves_nothing_running(deploy, lost, expected):
-    deploy.units(ALPHA, BETA, TOR, "luks-unlock-tang-alpha@.service", "ssh.socket")
+    left_behind(deploy, ALPHA, BETA, TOR, "luks-unlock-tang-alpha@.service", "x.socket")
     assert stopped(deploy, lost) - {PACKAGED} == expected
 
 
 def test_server_that_left_the_inventory_leaves_nothing_running(deploy):
-    deploy.units(ALPHA, BETA, TOR)
+    left_behind(deploy, ALPHA, BETA, TOR)
     del deploy.raw["servers"]["beta"]
     assert stopped(deploy, []) - {PACKAGED} == {BETA, TOR}
 
