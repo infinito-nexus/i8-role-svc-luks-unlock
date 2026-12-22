@@ -1,3 +1,4 @@
+import pytest
 from luks_unlock import settings as settings_module
 from luks_unlock.policy import history, presence
 from luks_unlock.watcher import events
@@ -32,6 +33,27 @@ def test_repeated_trigger_while_open_neither_alarms_nor_counts(settings, data):
     again = events.on_reboot(settings, data, "alpha", NOW + 1)
     assert again.alarms == []
     assert data["opened"]["alpha"] == [NOW]
+
+
+@pytest.mark.parametrize("served_at", [NOW + 60, None])
+def test_reboot_after_a_used_or_expired_window_opens_a_new_one(
+    settings, data, served_at
+):
+    power_cut(settings, data, MATCH, SEEN)
+    if served_at is not None:
+        events.on_served(data, "alpha", served_at)
+    later = NOW + (120 if served_at else 600)
+    result = events.on_reboot(settings, data, "alpha", later)
+    assert result.closed == [("alpha", "relay")]
+    assert result.opened == [("alpha", "direct")]
+    assert data["opened"]["alpha"] == [NOW, later]
+    assert events.open_windows(settings, data, later + 599) == {"alpha"}
+
+
+def test_server_still_waiting_after_its_answer_gets_no_second_window(settings, data):
+    power_cut(settings, data, MATCH, SEEN)
+    events.on_served(data, "alpha", NOW)
+    assert power_cut(settings, data, MATCH, SEEN) == events.outcome([])
 
 
 def test_report_missing_a_site_server_alarms_and_handles_the_others(settings, data):

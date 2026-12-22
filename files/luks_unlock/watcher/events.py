@@ -55,14 +55,23 @@ def counters(settings: Settings, data: dict, server: Server, now: float) -> dict
     }
 
 
+def _covered(data: dict, server: str, path: str, now: float) -> bool:
+    if server not in data["windows"]:
+        return False
+    current = window.from_dict(data["windows"][server])
+    used = path == decision.DIRECT and current.first_served_at is not None
+    return window.is_open(current, now) and not used
+
+
 def open_window(
     data: dict, server: Server, verdict: decision.Decision, now: float
 ) -> Outcome:
-    if verdict.path is not None and server.name in data["windows"]:
+    if verdict.path is not None and _covered(data, server.name, verdict.path, now):
         return outcome([])
     result = outcome([Alarm(server.name, verdict.reason, now)] if verdict.alarm else [])
     if verdict.path is None:
         return result
+    _close(data, server.name, result)
     window_seconds, grace_seconds = history.timing(
         _history(data, server.name),
         server.window_minutes * 60,
