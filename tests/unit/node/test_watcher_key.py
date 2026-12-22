@@ -4,6 +4,7 @@ import pytest
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.node import watcher_key
 
+from tests.unit import disk
 from tests.unit.conftest import FakeRunner
 
 
@@ -14,6 +15,14 @@ def test_key_is_generated_once_and_private_to_root(tmp_path, runner):
     assert again.calls == []
     key = tmp_path / "w" / "wireguard.key"
     assert stat.S_IMODE(key.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize("transport", ["wireguard", "tor"])
+def test_key_is_made_again_after_a_full_disk(tmp_path, runner, transport):
+    with disk.full_at(0), pytest.raises(OSError, match="too large"):
+        watcher_key.ensure(tmp_path / "w", transport, runner)
+    assert watcher_key.ensure(tmp_path / "w", transport, runner)
+    assert (tmp_path / "w" / f"{transport}.key").read_text()
 
 
 def test_rotation_generates_a_new_key(tmp_path, runner):

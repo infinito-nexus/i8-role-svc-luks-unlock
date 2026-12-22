@@ -76,24 +76,36 @@ def _transport_keys(layout: Layout, server: Server, key: str, runner: Runner) ->
         target = directory / "wireguard.key.cred"
         if not target.exists():
             private, public = keygen.wireguard_pair(runner)
-            keygen.encrypt(runner, key, "wireguard.key", private, target)
             path = layout.public / "peers" / server.name / "transport.pub"
             keygen.write_public(path, public)
+            keygen.encrypt(runner, key, "wireguard.key", private, target)
         return
     target = directory / "client_auth.key.cred"
     if not target.exists():
         private, public = keygen.x25519_pair(runner)
-        keygen.encrypt(runner, key, "client_auth.key", private, target)
         keygen.write_public(
             layout.public / "tor" / server.name / "transport.auth", public
         )
+        keygen.encrypt(runner, key, "client_auth.key", private, target)
 
 
 def _host_key(layout: Layout, key: str, runner: Runner) -> None:
     if not layout.host_key().exists():
         private, public = keygen.wireguard_pair(runner)
-        keygen.encrypt(runner, key, "private.key", private, layout.host_key())
         keygen.write_public(layout.host_public(), public)
+        keygen.encrypt(runner, key, "private.key", private, layout.host_key())
+
+
+def _tang_keys(layout: Layout, server: str, key: str, runner: Runner) -> None:
+    directory = layout.tang(server)
+    found, wanted = len(list(directory.glob("*.jwk.cred"))), len(keygen.TANG_ALGORITHMS)
+    if not found:
+        keygen.tang_keys(runner, key, directory)
+    elif found < wanted:
+        raise LuksUnlockError(
+            f"{directory} holds {found} of {wanted} Tang keys of {server}. Restore the "
+            "missing file; delete the folder only when no disk is bound to it."
+        )
 
 
 def deploy(
@@ -103,9 +115,7 @@ def deploy(
     key = with_key(settings.tang.host, settings.tang.tpm2, device)
     _host_key(layout, key, runner)
     for name in sorted(set(settings.servers) - lost):
-        directory = layout.tang(name)
-        if not any(directory.glob("*.jwk.cred")):
-            keygen.tang_keys(runner, key, directory)
+        _tang_keys(layout, name, key, runner)
         _transport_keys(layout, settings.servers[name], key, runner)
     return removed
 

@@ -5,20 +5,26 @@ PRIVATE = 0o600
 PUBLIC = 0o644
 
 
-def sync(folder: Path) -> None:
-    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+def _sync(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY)
     try:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
 
 
+def scratch(target: Path) -> Path:
+    return target.with_name(f".{target.name}.new")
+
+
+def publish(target: Path) -> None:
+    _sync(scratch(target))
+    scratch(target).replace(target)
+    _sync(target.parent)
+
+
 def save(target: Path, content: bytes, mode: int) -> None:
-    scratch = target.with_name(f"{target.name}.new")
-    descriptor = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-    with os.fdopen(descriptor, "wb") as handle:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    with os.fdopen(os.open(scratch(target), flags, mode), "wb") as handle:
         handle.write(content)
-        handle.flush()
-        os.fsync(handle.fileno())
-    scratch.replace(target)
-    sync(target.parent)
+    publish(target)

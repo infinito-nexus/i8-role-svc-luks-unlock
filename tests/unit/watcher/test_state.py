@@ -1,12 +1,12 @@
-import resource
 import stat
 import threading
-from contextlib import contextmanager
 
 import pytest
 from luks_unlock import settings as settings_module
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.watcher import events, state
+
+from tests.unit import disk
 
 
 def test_init_creates_private_state_once(tmp_path):
@@ -40,16 +40,6 @@ def test_failed_update_inside_lock_writes_nothing(tmp_path):
         assert data["lost"] == {}
 
 
-@contextmanager
-def full_disk(size):
-    before = resource.getrlimit(resource.RLIMIT_FSIZE)
-    resource.setrlimit(resource.RLIMIT_FSIZE, (size, before[1]))
-    try:
-        yield
-    finally:
-        resource.setrlimit(resource.RLIMIT_FSIZE, before)
-
-
 def mark_all(path, servers):
     with state.locked(path) as data:
         for server in servers:
@@ -60,7 +50,7 @@ def test_a_write_that_breaks_off_keeps_the_old_state(tmp_path):
     path = tmp_path / "state.json"
     state.init(path)
     mark_all(path, ["alpha"])
-    with full_disk(512), pytest.raises(OSError, match="too large"):
+    with disk.full_at(512), pytest.raises(OSError, match="too large"):
         mark_all(path, [f"server-{number}" for number in range(100)])
     with state.locked(path) as data:
         assert set(data["lost"]) == {"alpha"}

@@ -1,9 +1,18 @@
+import hashlib
+import json
+
 import pytest
 from luks_unlock import settings as settings_module
 from luks_unlock.deploy import keys
 from luks_unlock.errors import LuksUnlockError
 
-from tests.unit.conftest import THUMBPRINT, FakeRunner
+from tests.unit import disk
+from tests.unit.conftest import FakeRunner
+
+COMPLETE = sorted(
+    f"{hashlib.sha256(json.dumps({'alg': name}).encode()).hexdigest()}.jwk.cred"
+    for name in ("ES512", "ECMR")
+)
 
 
 @pytest.fixture
@@ -28,9 +37,7 @@ def test_tpm_host_creates_credentials_bound_to_the_tpm(raw, layout, tmp_path, ru
     device.touch()
     keys.deploy(layout, tpm_settings(raw), set(), device, runner)
     assert with_keys(runner) == {"--with-key=host+tpm2"}
-    assert sorted(p.name for p in layout.tang("alpha").iterdir()) == [
-        f"{THUMBPRINT.decode()}.jwk.cred"
-    ]
+    assert sorted(p.name for p in layout.tang("alpha").iterdir()) == COMPLETE
 
 
 def test_unavailable_tpm_fails_naming_the_host_after_the_kill_switch(
@@ -75,6 +82,43 @@ def test_existing_keys_are_kept(settings, layout, tmp_path):
     again = FakeRunner()
     keys.deploy(layout, settings, set(), tmp_path / "missing", again)
     assert again.calls == []
+
+
+def breaks_at(runner, count):
+    def broken(argv, stdin):
+        if len(runner.commands("systemd-creds", "encrypt")) == count:
+            raise LuksUnlockError("no TPM")
+        return runner(argv, stdin)
+
+    return broken
+
+
+@pytest.mark.parametrize("made", range(1, 6))
+def test_deploy_after_a_broken_one_completes_every_key(
+    settings, layout, tmp_path, runner, made
+):
+    with pytest.raises(LuksUnlockError):
+        keys.deploy(layout, settings, set(), tmp_path, breaks_at(runner, made))
+    keys.deploy(layout, settings, set(), tmp_path, FakeRunner())
+    for name in ("alpha", "beta"):
+        assert sorted(p.name for p in layout.tang(name).iterdir()) == COMPLETE
+
+
+def test_deploy_after_a_full_disk_completes_both_key_halves(settings, layout, tmp_path):
+    with disk.full_at(0), pytest.raises(OSError, match="too large"):
+        keys.deploy(layout, settings, set(), tmp_path, FakeRunner())
+    keys.deploy(layout, settings, set(), tmp_path, FakeRunner())
+    assert layout.host_public().read_text() == "PUBLICKEY=\n"
+
+
+def test_incomplete_tang_keys_are_refused_instead_of_replaced(
+    settings, layout, tmp_path, runner
+):
+    keys.deploy(layout, settings, set(), tmp_path, runner)
+    (layout.tang("alpha") / COMPLETE[0]).unlink()
+    with pytest.raises(LuksUnlockError, match="alpha"):
+        keys.deploy(layout, settings, set(), tmp_path, runner)
+    assert [p.name for p in layout.tang("alpha").iterdir()] == [COMPLETE[1]]
 
 
 def test_kill_switch_revokes_the_watcher_key(settings, layout, tmp_path, runner):

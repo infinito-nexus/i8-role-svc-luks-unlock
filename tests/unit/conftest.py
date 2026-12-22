@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 from pathlib import Path
 
@@ -63,11 +64,8 @@ RAW = {
 }
 
 
-THUMBPRINT = b"Q2hlY2tUaHVtYnByaW50VmFsdWU"
 ADV = b'{"payload": "eyJrZXlzIjpbXX0", "signatures": []}'
 FIXED = {
-    ("jose", "jwk", "gen"): b'{"kty": "EC"}',
-    ("jose", "jwk", "thp"): THUMBPRINT + b"\n",
     ("systemd-creds", "decrypt"): b"decrypted-secret\n",
     ("wg", "genkey"): b"PRIVATEKEY=\n",
     ("wg", "pubkey"): b"PUBLICKEY=\n",
@@ -101,8 +99,12 @@ class FakeRunner:
             self.elements.discard(argv[-1])
         return b""
 
-    def __call__(self, argv, _stdin):
+    def __call__(self, argv, stdin):
         self.calls.append(argv)
+        if argv[:3] == ["jose", "jwk", "gen"]:
+            return argv[-1].encode()
+        if argv[:3] == ["jose", "jwk", "thp"]:
+            return hashlib.sha256(stdin).hexdigest().encode() + b"\n"
         if argv[0] == "systemd-creds" and argv[1] == "encrypt":
             Path(argv[-1]).touch()
         if argv[0] == "nft":

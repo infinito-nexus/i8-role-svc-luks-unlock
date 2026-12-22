@@ -1,9 +1,11 @@
 import base64
 import json
 import re
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
+from luks_unlock import storage
 from luks_unlock.errors import LuksUnlockError
 
 Runner = Callable[[list[str], bytes], bytes]
@@ -16,7 +18,8 @@ AUTH_PREFIX = "descriptor:x25519:"
 def encrypt(runner: Runner, key: str, name: str, secret: bytes, target: Path) -> None:
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     argv = ["systemd-creds", "encrypt", f"--with-key={key}", f"--name={name}"]
-    runner([*argv, "-", str(target)], secret)
+    runner([*argv, "-", str(storage.scratch(target))], secret)
+    storage.publish(target)
 
 
 def decrypt(runner: Runner, source: Path) -> bytes:
@@ -25,10 +28,12 @@ def decrypt(runner: Runner, source: Path) -> bytes:
 
 def write_public(target: Path, text: str) -> None:
     target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-    target.write_text(text.strip() + "\n", encoding="utf-8")
+    storage.save(target, text.strip().encode() + b"\n", storage.PUBLIC)
 
 
 def tang_keys(runner: Runner, key: str, directory: Path) -> None:
+    fresh = storage.scratch(directory)
+    shutil.rmtree(fresh, ignore_errors=True)
     for algorithm in TANG_ALGORITHMS:
         jwk = runner(["jose", "jwk", "gen", "-i", json.dumps({"alg": algorithm})], b"")
         thumbprint = runner(["jose", "jwk", "thp", "-i", "-"], jwk).decode().strip()
@@ -37,7 +42,8 @@ def tang_keys(runner: Runner, key: str, directory: Path) -> None:
                 f"jose returned no usable thumbprint for {directory}."
             )
         name = f"{thumbprint}.jwk"
-        encrypt(runner, key, name, jwk, directory / f"{name}.cred")
+        encrypt(runner, key, name, jwk, fresh / f"{name}.cred")
+    storage.publish(directory)
 
 
 def wireguard_pair(runner: Runner) -> tuple[bytes, str]:
