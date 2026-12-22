@@ -1,10 +1,12 @@
 import argparse
 import json
 import time
+from pathlib import Path
 
 from luks_unlock import runner
 from luks_unlock import settings as settings_module
 from luks_unlock.deploy import export, keys, wireguard
+from luks_unlock.errors import LuksUnlockError
 from luks_unlock.watcher import channel, daemon, dispatch, effects, events, state
 
 
@@ -61,13 +63,22 @@ def export_configs(args: argparse.Namespace) -> None:
     print(json.dumps({"changed": changed}))
 
 
-def tick(args: argparse.Namespace) -> None:
-    loaded = settings_module.load(args.settings)
-    with state.locked(args.state) as data:
+def _close_expired(loaded: settings_module.Settings, path: Path) -> None:
+    with state.locked(path) as data:
         now = time.time()
         result = events.tick(loaded, data, now)
         effects.apply(loaded, result, runner.run)
         effects.prune(loaded, effects.wanted(loaded, data, now), runner.run)
+
+
+def tick(args: argparse.Namespace) -> None:
+    loaded = settings_module.load(args.settings)
+    try:
+        _close_expired(loaded, args.state)
+    except LuksUnlockError as exc:
+        effects.prune(loaded, set(), runner.run)
+        effects.host_alarm(loaded, f"every window closed: {exc}", runner.run)
+        raise
 
 
 def watch(args: argparse.Namespace) -> None:
