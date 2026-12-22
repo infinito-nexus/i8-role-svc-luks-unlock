@@ -42,3 +42,9 @@ def test_tunnel_comes_up_when_the_name_server_answers_late(boot, raw, tmp_path):
     files = examples.server(raw, LUKS_UNLOCK_WG_UP="/lab/wg-up.sh")
     wanted = {name: files[name] for name in ("luks-unlock-wg.service",)}
     assert boot(wanted, "late_dns.sh") == ["active"]
+
+
+def test_relay_can_be_restarted_after_it_was_used(boot, raw):
+    files = examples.probe(raw)
+    wanted = {name: text for name, text in files.items() if "relay" in name}
+    assert boot(wanted, "relay.sh") == ["active", "active", "reachable"]
