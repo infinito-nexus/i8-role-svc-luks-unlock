@@ -3,7 +3,7 @@ import sys
 from contextlib import ExitStack
 from pathlib import Path
 
-from luks_unlock import runner
+from luks_unlock.runner import run
 
 PEER_SCRIPT = str(Path(__file__).with_name("peer.py"))
 KEY_HOST = "luks-key-host"
@@ -60,7 +60,7 @@ class Lab:
         assert server.stdout.readline()
 
     def run(self, argv, stdin):
-        return runner.run(_inside(KEY_HOST, argv), stdin)
+        return run(_inside(KEY_HOST, argv), stdin)
 
     def reaches(self, source, target, port, name=PEERS):
         script = [sys.executable, PEER_SCRIPT, "connect", source, target, str(port)]

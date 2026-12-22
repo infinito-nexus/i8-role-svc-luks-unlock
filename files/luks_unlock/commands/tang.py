@@ -9,6 +9,8 @@ from luks_unlock.deploy import export, keys, wireguard
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.watcher import channel, daemon, dispatch, effects, events, state
 
+RULES = "nftables.conf"
+
 
 def _layout(args: argparse.Namespace) -> keys.Layout:
     return keys.Layout(keys=args.keys, public=args.public)
@@ -73,6 +75,7 @@ def _close_expired(loaded: settings_module.Settings, path: Path) -> None:
 
 def tick(args: argparse.Namespace) -> None:
     loaded = settings_module.load(args.settings)
+    effects.restore_rules(loaded, args.settings.with_name(RULES), runner.run)
     try:
         _close_expired(loaded, args.state)
     except LuksUnlockError as exc:

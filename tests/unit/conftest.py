@@ -91,6 +91,8 @@ class FakeRunner:
                 {"set": {"elem": elem}},
             ]
             return json.dumps({"nftables": listing}).encode()
+        if argv[1] == "list":
+            return b""
         if argv[1] == "add":
             self.elements.add(argv[-1])
         elif argv[-1] not in self.elements:

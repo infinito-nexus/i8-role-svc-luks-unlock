@@ -68,6 +68,10 @@ def element_argv(action: str, value: str) -> list[str]:
     return ["nft", action, "element", *TABLE, OPEN_SET, value]
 
 
+def table_argv() -> list[str]:
+    return ["nft", "list", "table", *TABLE]
+
+
 def list_argv() -> list[str]:
     return ["nft", "--json", "list", "set", *TABLE, OPEN_SET]
 

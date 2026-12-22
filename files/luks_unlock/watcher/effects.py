@@ -1,6 +1,7 @@
 import sys
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 from luks_unlock.deploy import firewall
 from luks_unlock.deploy.keygen import Runner
@@ -44,6 +45,19 @@ def deliver(settings: Settings, alarm: events.Alarm, runner: Runner) -> None:
 def host_alarm(settings: Settings, reason: str, runner: Runner) -> None:
     alarm = events.Alarm(settings.tang.host, reason, time.time())
     deliver(settings, alarm, runner)
+
+
+def restore_rules(settings: Settings, rules: Path, runner: Runner) -> None:
+    try:
+        runner(firewall.table_argv(), b"")
+    except LuksUnlockError:
+        reason = "the firewall table was gone and Tang open to every peer: "
+        try:
+            runner(["nft", "--file", str(rules)], b"")
+            reason += "rules loaded again"
+        except LuksUnlockError as exc:
+            reason += f"the next tick retries: {exc}"
+        host_alarm(settings, reason, runner)
 
 
 def _listed(settings: Settings, runner: Runner) -> set[str]:

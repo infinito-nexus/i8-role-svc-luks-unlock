@@ -1,4 +1,5 @@
 from contextlib import ExitStack
+from pathlib import Path
 
 import pytest
 from luks_unlock import settings as settings_module
@@ -15,9 +16,13 @@ def settings(raw):
 
 
 @pytest.fixture
-def rules(raw, tmp_path):
-    role = Role(raw, "tang")
-    path = tmp_path / "nftables.conf"
+def role(raw, tmp_path):
+    return Role(raw, raw["tang"]["host"], LUKS_UNLOCK_ETC_DIR=str(tmp_path))
+
+
+@pytest.fixture
+def rules(role):
+    path = Path(role.evaluate("{{ LUKS_UNLOCK_NFT_FILE }}"))
     path.write_text(
         role.render("tang/nftables.conf.j2", ruleset=role.evaluate(RULESET))
     )
