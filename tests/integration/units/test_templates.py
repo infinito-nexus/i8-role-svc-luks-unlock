@@ -6,31 +6,9 @@ from luks_unlock.node import probe
 from luks_unlock.watcher import protocol
 
 from tests.integration.render import TEMPLATES, Role
-from tests.integration.units import examples
+from tests.integration.units import examples, unitfiles
 
 HOSTS = {"tang": examples.key_host, "probe": examples.probe, "server": examples.server}
-UNIT_SUFFIXES = (".service", ".socket", ".timer")
-
-WANTED_BY = {
-    ".socket": "sockets.target",
-    ".timer": "timers.target",
-    ".service": "multi-user.target",
-}
-
-
-def write(files, directory):
-    directory.mkdir()
-    for name, text in files.items():
-        (directory / name).write_text(text)
-    return [directory / name for name in files if name.endswith(UNIT_SUFFIXES)]
-
-
-def enable(units):
-    for unit in units:
-        if "[Install]" in unit.read_text():
-            wants = unit.parent / f"{WANTED_BY[unit.suffix]}.wants"
-            wants.mkdir(exist_ok=True)
-            (wants / unit.name).symlink_to(unit)
 
 
 def verify(units, directory):
@@ -48,7 +26,7 @@ def verify(units, directory):
 def test_systemd_accepts_every_unit(raw, tmp_path, needs, host):
     needs("systemd-analyze")
     files = HOSTS[host](raw, **examples.programs(tmp_path))
-    units = write(files, tmp_path / host)
+    units = unitfiles.write(files, tmp_path / host)
     assert verify(units, tmp_path / host) == (0, [])
 
 
@@ -56,7 +34,7 @@ def test_systemd_accepts_every_unit(raw, tmp_path, needs, host):
 def test_a_boot_starts_every_enabled_unit(raw, tmp_path, needs, host):
     needs("systemd-analyze")
     files = HOSTS[host](raw, **examples.programs(tmp_path))
-    enable(write(files, tmp_path / host))
+    unitfiles.enable(unitfiles.write(files, tmp_path / host), tmp_path / host)
     assert verify(["multi-user.target"], tmp_path / host) == (0, [])
 
 

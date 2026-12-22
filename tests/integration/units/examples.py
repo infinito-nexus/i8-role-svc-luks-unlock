@@ -19,13 +19,13 @@ def programs(root: Path) -> dict:
     return {name: str(path) for name, path in paths.items()}
 
 
-def _wireguard(role, address, port):
+def _node_wireguard(role, address):
     return role.render(
         "wg.service.j2",
-        wg_credential="/var/lib/luks-unlock/keys/wireguard/private.key.cred",
-        wg_key="%d/private.key",
+        wg_credential="",
+        wg_key="/etc/luks-unlock/watcher/wireguard.key",
         wg_address=address,
-        wg_listen_port=port,
+        wg_listen_port=0,
     )
 
 
@@ -36,7 +36,13 @@ def key_host(raw, **overrides) -> dict[str, str]:
             "tang/nftables.conf.j2", ruleset=role.evaluate(RULESET)
         ),
         "torrc": role.render("tang/torrc.j2"),
-        "luks-unlock-wg.service": _wireguard(role, "10.77.0.1", 51871),
+        "luks-unlock-wg.service": role.render(
+            "wg.service.j2",
+            wg_credential="/var/lib/luks-unlock/keys/wireguard/private.key.cred",
+            wg_key="%d/private.key",
+            wg_address="10.77.0.1",
+            wg_listen_port=51871,
+        ),
         "luks-unlock-tor.service": role.render(
             "tor.service.j2", tor_name="onion services", tor_config="/etc/torrc"
         ),
@@ -57,7 +63,7 @@ def probe(raw, **overrides) -> dict[str, str]:
     role = Role(raw, "home", **overrides)
     settings = role.evaluate("{{ luks_unlock_settings }}")
     files = {
-        "luks-unlock-wg.service": _wireguard(role, "10.77.3.1", 0),
+        "luks-unlock-wg.service": _node_wireguard(role, "10.77.3.1"),
         "probe.json": role.render("node/probe.json.j2"),
         "wg-peers.conf": role.render(
             "node/tang-peer.conf.j2", luks_unlock_tang_public="PUBLIC="
@@ -79,7 +85,7 @@ def server(raw, **overrides) -> dict[str, str]:
     target = {"transport": "tor", "host": FAKE_ONION, "port": "7400"}
     return {
         "luks-unlock-announce.service": role.render("node/announce.service.j2"),
-        "luks-unlock-wg.service": _wireguard(role, "10.77.2.10", 0),
+        "luks-unlock-wg.service": _node_wireguard(role, "10.77.2.10"),
         "luks-unlock-tor.service": role.render(
             "tor.service.j2", tor_name="watcher client", tor_config="/etc/torrc"
         ),

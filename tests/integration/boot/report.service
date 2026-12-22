@@ -1,0 +1,13 @@
+[Unit]
+Description=Run the script of this test and power off
+SuccessAction=poweroff-force
+FailureAction=poweroff-force
+
+[Service]
+Type=oneshot
+ExecStart=/lab/script.sh
+StandardOutput=file:/lab/report.txt
+StandardError=file:/lab/errors.txt
+
+[Install]
+WantedBy=multi-user.target
