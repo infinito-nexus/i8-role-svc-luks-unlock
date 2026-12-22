@@ -1,8 +1,8 @@
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from luks_unlock import storage
 from luks_unlock.deploy import keygen, transport, wireguard
 from luks_unlock.deploy.keys import Layout
 from luks_unlock.errors import LuksUnlockError
@@ -22,11 +22,7 @@ class Paths:
 
 def write_private(target: Path, content: bytes) -> None:
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    scratch = target.with_suffix(target.suffix + ".new")
-    descriptor = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "wb") as handle:
-        handle.write(content)
-    scratch.replace(target)
+    storage.save(target, content, storage.PRIVATE)
 
 
 def _section(
