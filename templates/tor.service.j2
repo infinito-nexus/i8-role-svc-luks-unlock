@@ -1,0 +1,12 @@
+[Unit]
+Description=LUKS unlock Tor instance {{ tor_name }}
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User={{ LUKS_UNLOCK_TOR_USER }}
+ExecStart=/usr/bin/tor -f {{ tor_config }}
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

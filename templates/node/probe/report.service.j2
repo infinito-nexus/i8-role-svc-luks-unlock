@@ -1,0 +1,8 @@
+[Unit]
+Description=Report the site LAN presence of LUKS unlock servers to the watcher
+Requires=luks-unlock-wg.service
+After=luks-unlock-wg.service
+
+[Service]
+Type=oneshot
+ExecStart={{ LUKS_UNLOCK_CLI }} probe-report --config {{ LUKS_UNLOCK_PROBE_CONFIG }} --target {{ LUKS_UNLOCK_WATCHER_TARGET }}

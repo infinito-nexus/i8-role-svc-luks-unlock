@@ -1,0 +1,48 @@
+---
+- name: "📦 Install the tooling of this host's kinds"
+  package_install:
+    id: "{{ luks_unlock_kinds | map('regex_replace', '^', 'luks-unlock-') | list }}"
+  vars:
+    luks_unlock_kinds: >-
+      {{ (['tang'] if inventory_hostname == LUKS_UNLOCK_TANG_HOST else [])
+         + (['probe'] if inventory_hostname in luks_unlock_settings.probes else [])
+         + (['server'] if inventory_hostname in luks_unlock_settings.servers else []) }}
+
+- name: "📁 Create {{ LUKS_UNLOCK_LIB_DIR }}"
+  ansible.builtin.file:
+    path: "{{ LUKS_UNLOCK_LIB_DIR }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: "📄 Copy the luks_unlock package"
+  ansible.builtin.copy:
+    src: luks_unlock
+    dest: "{{ LUKS_UNLOCK_LIB_DIR }}"
+    owner: root
+    group: root
+    mode: "u=rwX,go=rX"
+
+- name: "📄 Install the luks-unlock command and the WireGuard bring-up script"
+  ansible.builtin.copy:
+    src: "{{ script.src }}"
+    dest: "{{ script.dest }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - src: luks-unlock.sh
+      dest: "{{ LUKS_UNLOCK_CLI }}"
+    - src: wg-up.sh
+      dest: "{{ LUKS_UNLOCK_WG_UP }}"
+  loop_control:
+    loop_var: script
+
+- name: "📁 Create {{ LUKS_UNLOCK_ETC_DIR }}"
+  ansible.builtin.file:
+    path: "{{ LUKS_UNLOCK_ETC_DIR }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"

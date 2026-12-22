@@ -1,0 +1,10 @@
+[Unit]
+Description=Close expired LUKS unlock release windows every {{ LUKS_UNLOCK_TICK_INTERVAL }}
+
+[Timer]
+OnBootSec={{ LUKS_UNLOCK_TICK_INTERVAL }}
+OnUnitActiveSec={{ LUKS_UNLOCK_TICK_INTERVAL }}
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

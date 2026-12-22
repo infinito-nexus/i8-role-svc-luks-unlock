@@ -1,0 +1,31 @@
+---
+- name: "🔍 Find the Tang key credentials of {{ luks_unlock_server }}"
+  ansible.builtin.find:
+    paths: "{{ [LUKS_UNLOCK_KEY_DIR, 'tang', luks_unlock_server] | path_join }}"
+    patterns: "*.jwk.cred"
+  register: luks_unlock_tang_creds
+
+- name: "📄 Render the Tang socket and service of {{ luks_unlock_server }}"
+  ansible.builtin.template:
+    src: "{{ unit.src }}"
+    dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, unit.dest] | path_join }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - src: tang/tang.socket.j2
+      dest: "luks-unlock-tang-{{ luks_unlock_server }}.socket"
+    - src: tang/tang.service.j2
+      dest: "luks-unlock-tang-{{ luks_unlock_server }}@.service"
+  loop_control:
+    loop_var: unit
+  vars:
+    server: "{{ luks_unlock_settings.servers[luks_unlock_server] }}"
+    credentials: "{{ luks_unlock_tang_creds.files | map(attribute='path') | sort }}"
+
+- name: "🚿 Start the Tang socket of {{ luks_unlock_server }}"
+  ansible.builtin.systemd_service:
+    name: "luks-unlock-tang-{{ luks_unlock_server }}.socket"
+    state: restarted
+    enabled: true
+    daemon_reload: true

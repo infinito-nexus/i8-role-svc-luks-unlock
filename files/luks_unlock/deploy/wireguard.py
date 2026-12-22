@@ -1,0 +1,64 @@
+from pathlib import Path
+
+from luks_unlock.errors import LuksUnlockError
+from luks_unlock.settings import Settings
+
+INTERFACE = "wg-luks"
+KEEPALIVE = 25
+ENDPOINT_FIELDS = 2
+
+
+def _peer(public_key: str, address: str) -> str:
+    return f"[Peer]\nPublicKey = {public_key}\nAllowedIPs = {address}/32\n"
+
+
+def _read(path: Path, server: str) -> str:
+    if not path.exists():
+        raise LuksUnlockError(
+            f"Public key {path} of {server} is missing; run the deploy."
+        )
+    return path.read_text(encoding="utf-8").strip()
+
+
+def host_peers(settings: Settings, public: Path, lost: set[str]) -> str:
+    blocks = []
+    for name in sorted(set(settings.servers) - lost):
+        server = settings.servers[name]
+        if server.transport != "wireguard":
+            continue
+        peers = public / "peers" / name
+        blocks.append(
+            _peer(_read(peers / "transport.pub", name), str(server.transport_address))
+        )
+        blocks.append(
+            _peer(_read(peers / "watcher.pub", name), str(server.watcher_address))
+        )
+    probes = sorted(settings.probes.values(), key=lambda entry: entry.name)
+    blocks.extend(_peer(p.watcher_public_key, p.tunnel_address) for p in probes)
+    return "\n".join(blocks)
+
+
+def tang_peer(settings: Settings, tang_public_key: str) -> str:
+    return (
+        f"[Peer]\nPublicKey = {tang_public_key}\n"
+        f"AllowedIPs = {settings.tang.address}/32\n"
+        f"Endpoint = {settings.tang.endpoint}\n"
+        f"PersistentKeepalive = {KEEPALIVE}\n"
+    )
+
+
+def transport_config(
+    settings: Settings, server: str, private_key: str, tang_public_key: str
+) -> str:
+    address = settings.servers[server].transport_address
+    interface = f"[Interface]\nPrivateKey = {private_key}\nAddress = {address}/32\n"
+    return f"{interface}\n{tang_peer(settings, tang_public_key)}"
+
+
+def endpoints(text: str) -> dict[str, str]:
+    found = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == ENDPOINT_FIELDS and parts[1] != "(none)":
+            found[parts[0]] = parts[1].rsplit(":", 1)[0].strip("[]")
+    return found

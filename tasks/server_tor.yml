@@ -1,0 +1,86 @@
+---
+- name: "👤 Create the {{ LUKS_UNLOCK_TOR_USER }} system user"
+  ansible.builtin.user:
+    name: "{{ LUKS_UNLOCK_TOR_USER }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: "📁 Create the Tor client directories"
+  ansible.builtin.file:
+    path: "{{ directory }}"
+    state: directory
+    owner: "{{ LUKS_UNLOCK_TOR_USER }}"
+    group: "{{ LUKS_UNLOCK_TOR_USER }}"
+    mode: "0700"
+  loop:
+    - "{{ LUKS_UNLOCK_TOR_CLIENT_DIR }}"
+    - "{{ [LUKS_UNLOCK_TOR_CLIENT_DIR, 'data'] | path_join }}"
+    - "{{ LUKS_UNLOCK_TOR_AUTH_DIR }}"
+  loop_control:
+    loop_var: directory
+
+- name: "📥 Read the address of this server's watcher onion"
+  ansible.builtin.slurp:
+    src: "{{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ inventory_hostname ~ '-watcher', 'hostname'] | path_join }}"
+  delegate_to: "{{ LUKS_UNLOCK_TANG_HOST }}"
+  register: luks_unlock_watcher_onion
+
+- name: "🔐 Authorize this server's watcher key for its watcher onion"
+  ansible.builtin.command:
+    argv:
+      - "{{ LUKS_UNLOCK_CLI }}"
+      - watcher-auth
+      - --dir
+      - "{{ LUKS_UNLOCK_WATCHER_KEY_DIR }}"
+      - --onion
+      - "{{ luks_unlock_watcher_onion.content | b64decode | trim }}"
+      - --out
+      - "{{ [LUKS_UNLOCK_TOR_AUTH_DIR, 'watcher.auth_private'] | path_join }}"
+  changed_when: true
+
+- name: "🔒 Hand the authorization file to {{ LUKS_UNLOCK_TOR_USER }}"
+  ansible.builtin.file:
+    path: "{{ [LUKS_UNLOCK_TOR_AUTH_DIR, 'watcher.auth_private'] | path_join }}"
+    owner: "{{ LUKS_UNLOCK_TOR_USER }}"
+    group: "{{ LUKS_UNLOCK_TOR_USER }}"
+    mode: "0600"
+
+- name: "📄 Render the Tor client config and its unit"
+  ansible.builtin.template:
+    src: "{{ unit.src }}"
+    dest: "{{ unit.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - src: node/torrc-client.j2
+      dest: "{{ [LUKS_UNLOCK_TOR_CLIENT_DIR, 'torrc'] | path_join }}"
+    - src: tor.service.j2
+      dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-tor.service'] | path_join }}"
+  loop_control:
+    loop_var: unit
+  vars:
+    tor_name: watcher client
+    tor_config: "{{ [LUKS_UNLOCK_TOR_CLIENT_DIR, 'torrc'] | path_join }}"
+
+- name: "🚿 Start the Tor client"
+  ansible.builtin.systemd_service:
+    name: luks-unlock-tor.service
+    state: restarted
+    enabled: true
+    daemon_reload: true
+
+- name: "📄 Point the sender at the watcher onion"
+  ansible.builtin.template:
+    src: node/watcher-target.json.j2
+    dest: "{{ LUKS_UNLOCK_WATCHER_TARGET }}"
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    luks_unlock_target:
+      transport: tor
+      host: "{{ luks_unlock_watcher_onion.content | b64decode | trim }}"
+      port: "{{ luks_unlock_settings.tang.watcher_port }}"
+      socks_port: "{{ LUKS_UNLOCK_TOR_SOCKS_PORT }}"

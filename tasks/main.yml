@@ -1,0 +1,25 @@
+---
+- name: "🔍 Validate the luks-unlock inventory, failing on the first missing key"
+  ansible.builtin.set_fact:
+    luks_unlock_settings: "{{ LUKS_UNLOCK_SETTINGS_RAW | luks_unlock_settings }}"
+
+- name: "📦 Install the luks-unlock library on every host kind"
+  ansible.builtin.include_tasks: library.yml
+  when: >-
+    inventory_hostname == LUKS_UNLOCK_TANG_HOST
+    or inventory_hostname in luks_unlock_settings.probes
+    or inventory_hostname in luks_unlock_settings.servers
+
+- name: "🔐 Deploy the Tang host"
+  ansible.builtin.include_tasks: tang/host.yml
+  when: inventory_hostname == LUKS_UNLOCK_TANG_HOST
+
+- name: "📡 Deploy the site probe"
+  ansible.builtin.include_tasks: probe.yml
+  when: inventory_hostname in luks_unlock_settings.probes
+
+- name: "🖥️ Deploy the watcher sender on the server"
+  ansible.builtin.include_tasks: server.yml
+  when: >-
+    inventory_hostname in luks_unlock_settings.servers
+    and not luks_unlock_settings.servers[inventory_hostname].lost

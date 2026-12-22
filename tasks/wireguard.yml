@@ -1,0 +1,15 @@
+---
+- name: "📄 Render the WireGuard interface unit of {{ inventory_hostname }}"
+  ansible.builtin.template:
+    src: wg.service.j2
+    dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-wg.service'] | path_join }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: "🚿 Bring {{ LUKS_UNLOCK_WG_INTERFACE }} up"
+  ansible.builtin.systemd_service:
+    name: luks-unlock-wg.service
+    state: restarted
+    enabled: true
+    daemon_reload: true

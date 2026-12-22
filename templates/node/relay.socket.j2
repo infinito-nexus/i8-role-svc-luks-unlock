@@ -1,0 +1,9 @@
+[Unit]
+Description=Site LAN relay of LUKS unlock server {{ server.name }}
+
+[Socket]
+ListenStream={{ probe.relay_address }}:{{ server.tang_port }}
+FreeBind=yes
+
+[Install]
+WantedBy=sockets.target

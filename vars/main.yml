@@ -1,0 +1,69 @@
+---
+application_id: "svc-luks-unlock"
+
+LUKS_UNLOCK_SETTINGS_RAW: "{{ lookup('config', application_id, 'services.luks-unlock') }}"
+
+LUKS_UNLOCK_LIB_DIR: "/usr/lib/luks-unlock"
+LUKS_UNLOCK_ETC_DIR: "/etc/luks-unlock"
+LUKS_UNLOCK_STATE_DIR: "/var/lib/luks-unlock"
+LUKS_UNLOCK_KEY_DIR: "{{ [LUKS_UNLOCK_STATE_DIR, 'keys'] | path_join }}"
+LUKS_UNLOCK_PUBLIC_DIR: "{{ [LUKS_UNLOCK_STATE_DIR, 'public'] | path_join }}"
+LUKS_UNLOCK_SETTINGS_FILE: "{{ [LUKS_UNLOCK_ETC_DIR, 'settings.json'] | path_join }}"
+LUKS_UNLOCK_STATE_FILE: "{{ [LUKS_UNLOCK_STATE_DIR, 'state.json'] | path_join }}"
+LUKS_UNLOCK_NFT_FILE: "{{ [LUKS_UNLOCK_ETC_DIR, 'nftables.conf'] | path_join }}"
+LUKS_UNLOCK_WATCHER_TARGET: "{{ [LUKS_UNLOCK_ETC_DIR, 'watcher-target.json'] | path_join }}"
+LUKS_UNLOCK_CLI: "/usr/local/sbin/luks-unlock"
+LUKS_UNLOCK_WATCHER_SEND: "/usr/lib/lim/watcher-send"
+LUKS_UNLOCK_ANNOUNCE: "{{ [LUKS_UNLOCK_LIB_DIR, 'announce-reboot.sh'] | path_join }}"
+LUKS_UNLOCK_SYSTEMD_DIR: "/etc/systemd/system"
+LUKS_UNLOCK_TPM_DEVICE: "/dev/tpmrm0"
+LUKS_UNLOCK_SOCKET_PROXY: "/usr/lib/systemd/systemd-socket-proxyd"
+LUKS_UNLOCK_TANGD_BY_FAMILY:
+  Archlinux: "/usr/lib/tangd"
+  Debian: "/usr/libexec/tangd"
+LUKS_UNLOCK_TANGD: "{{ LUKS_UNLOCK_TANGD_BY_FAMILY[ansible_facts['os_family']] }}"
+LUKS_UNLOCK_TICK_INTERVAL: "30s"
+LUKS_UNLOCK_EXPORT_DIR: "{{ [LUKS_UNLOCK_STATE_DIR, 'export'] | path_join }}"
+LUKS_UNLOCK_WG_INTERFACE: "wg-luks"
+LUKS_UNLOCK_WG_UP: "{{ [LUKS_UNLOCK_LIB_DIR, 'wg-up.sh'] | path_join }}"
+LUKS_UNLOCK_WG_PEERS: "{{ [LUKS_UNLOCK_ETC_DIR, 'wg-peers.conf'] | path_join }}"
+LUKS_UNLOCK_HOST_KEY_CRED: "{{ [LUKS_UNLOCK_KEY_DIR, 'wireguard', 'private.key.cred'] | path_join }}"
+LUKS_UNLOCK_HOST_PUBLIC: "{{ [LUKS_UNLOCK_PUBLIC_DIR, 'wireguard', 'public.key'] | path_join }}"
+LUKS_UNLOCK_WATCHER_KEY_DIR: "{{ [LUKS_UNLOCK_ETC_DIR, 'watcher'] | path_join }}"
+LUKS_UNLOCK_TOR_USER: "luks-tor"
+LUKS_UNLOCK_TOR_DIR: "/var/lib/luks-unlock-tor"
+LUKS_UNLOCK_TOR_CLIENT_DIR: "/var/lib/luks-unlock-tor-client"
+LUKS_UNLOCK_TOR_AUTH_DIR: "{{ [LUKS_UNLOCK_TOR_CLIENT_DIR, 'onion_auth'] | path_join }}"
+LUKS_UNLOCK_TOR_SOCKS_PORT: 9063
+LUKS_UNLOCK_PROBE_CONFIG: "{{ [LUKS_UNLOCK_ETC_DIR, 'probe.json'] | path_join }}"
+LUKS_UNLOCK_PROBE_INTERVAL: "30s"
+LUKS_UNLOCK_INITRAMFS_BY_FAMILY:
+  Archlinux:
+    lister: "lsinitcpio"
+    patterns: ["initramfs-*.img"]
+  Debian:
+    lister: "lsinitramfs"
+    patterns: ["initrd.img-*"]
+LUKS_UNLOCK_INITRAMFS: "{{ LUKS_UNLOCK_INITRAMFS_BY_FAMILY[ansible_facts['os_family']] }}"
+LUKS_UNLOCK_PATHS_ARGV:
+  - --settings
+  - "{{ LUKS_UNLOCK_SETTINGS_FILE }}"
+  - --state
+  - "{{ LUKS_UNLOCK_STATE_FILE }}"
+  - --keys
+  - "{{ LUKS_UNLOCK_KEY_DIR }}"
+  - --public
+  - "{{ LUKS_UNLOCK_PUBLIC_DIR }}"
+LUKS_UNLOCK_TANG_HOST: "{{ luks_unlock_settings.tang.host }}"
+LUKS_UNLOCK_SELF: "{{ luks_unlock_settings.servers[inventory_hostname] }}"
+LUKS_UNLOCK_TANG_PUBLIC_FILE: "{{ LUKS_UNLOCK_HOST_PUBLIC }}"
+LUKS_UNLOCK_ACTIVE_SERVERS: "{{ luks_unlock_settings.servers.keys() | difference(luks_unlock_lost) | sort }}"
+LUKS_UNLOCK_TOR_SERVERS: >-
+  {{ luks_unlock_settings.servers | dict2items
+     | selectattr('value.transport', 'equalto', 'tor')
+     | map(attribute='key') | difference(luks_unlock_lost) | sort }}
+LUKS_UNLOCK_SITE_SERVERS: >-
+  {{ luks_unlock_settings.servers | dict2items
+     | selectattr('value.site', 'equalto', inventory_hostname)
+     | rejectattr('value.lost')
+     | map(attribute='key') | sort }}

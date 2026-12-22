@@ -1,0 +1,12 @@
+[Unit]
+Description=Tang socket of LUKS unlock server {{ server.name }}
+After=luks-unlock-firewall.service
+Requires=luks-unlock-firewall.service
+
+[Socket]
+ListenStream={{ luks_unlock_settings.tang.address }}:{{ server.tang_port }}
+FreeBind=yes
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

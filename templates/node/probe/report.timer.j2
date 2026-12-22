@@ -1,0 +1,10 @@
+[Unit]
+Description=Report site LAN presence every {{ LUKS_UNLOCK_PROBE_INTERVAL }}
+
+[Timer]
+OnBootSec=10s
+OnUnitActiveSec={{ LUKS_UNLOCK_PROBE_INTERVAL }}
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
