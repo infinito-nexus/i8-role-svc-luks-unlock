@@ -6,6 +6,7 @@ StandardInput=socket
 StandardOutput=socket
 StandardError=journal
 DynamicUser=yes
+ExecCondition=+/usr/sbin/nft --check delete table inet luks_unlock
 {% for path in credentials %}
 LoadCredentialEncrypted={{ path | basename | regex_replace('\.cred$', '') }}:{{ path }}
 {% endfor %}
