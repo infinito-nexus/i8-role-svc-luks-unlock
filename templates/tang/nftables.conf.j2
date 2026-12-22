@@ -23,6 +23,9 @@ table inet luks_unlock {
         tcp dport {{ server.tang_port }} ip saddr . tcp dport @{{ ruleset.set }} accept
         tcp dport {{ server.tang_port }} log prefix "{{ server.log_prefix }}" drop
 {% endfor %}
+        iifname "{{ LUKS_UNLOCK_WG_INTERFACE }}" meta l4proto != tcp drop
+        iifname "{{ LUKS_UNLOCK_WG_INTERFACE }}" tcp dport != {{ luks_unlock_settings.tang.watcher_port }} drop
+        ip daddr {{ luks_unlock_settings.tang.address }} tcp dport != {{ luks_unlock_settings.tang.watcher_port }} tcp flags & (syn | ack) == syn drop
     }
 
     chain forward {

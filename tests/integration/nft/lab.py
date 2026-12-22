@@ -11,6 +11,7 @@ PEERS = "luks-peers"
 INSIDE = "luks-inside"
 TANG = "10.77.0.1"
 INSIDE_HOST = "192.168.50.9"
+KEY_HOST_INSIDE = "192.168.50.1"
 INSIDE_PORT = 8080
 PEER_ADDRESSES = ("10.77.1.10", "10.77.2.10", "10.77.3.1")
 KEY_HOST_PORTS = ("22", "7400", "7501", "7502")
@@ -19,7 +20,7 @@ LINKS = (
     f"link add wg-luks netns {KEY_HOST} type veth peer name wg-luks netns {PEERS}",
     f"link add inside netns {KEY_HOST} type veth peer name inside netns {INSIDE}",
     f"-n {KEY_HOST} address add {TANG}/32 dev wg-luks",
-    f"-n {KEY_HOST} address add 192.168.50.1/24 dev inside",
+    f"-n {KEY_HOST} address add {KEY_HOST_INSIDE}/24 dev inside",
     f"-n {INSIDE} address add {INSIDE_HOST}/24 dev inside",
     *(f"-n {PEERS} address add {address}/32 dev wg-luks" for address in PEER_ADDRESSES),
     *(f"-n {name} link set lo up" for name in (KEY_HOST, PEERS, INSIDE)),
@@ -28,7 +29,7 @@ LINKS = (
     *(f"-n {KEY_HOST} route add {addr}/32 dev wg-luks" for addr in PEER_ADDRESSES),
     f"-n {PEERS} route add {TANG}/32 dev wg-luks",
     f"-n {PEERS} route add 192.168.50.0/24 via {TANG} dev wg-luks onlink",
-    f"-n {INSIDE} route add default via 192.168.50.1",
+    f"-n {INSIDE} route add default via {KEY_HOST_INSIDE}",
 )
 
 
