@@ -46,6 +46,9 @@
 - name: "🛑 Stop what still runs for servers that are lost or gone"
   ansible.builtin.include_tasks: tang/retired.yml
 
+- name: "🧱 Deploy the firewall before anything listens"
+  ansible.builtin.include_tasks: tang/firewall.yml
+
 - name: "🔑 Collect each active server's watcher key"
   ansible.builtin.include_tasks: tang/watcher_key.yml
   loop: "{{ LUKS_UNLOCK_ACTIVE_SERVERS }}"
@@ -89,5 +92,5 @@
   loop_control:
     loop_var: luks_unlock_server
 
-- name: "🧱 Deploy the firewall, the watcher, the window timer and the exports"
+- name: "🧱 Deploy the watcher, the window timer and the exports"
   ansible.builtin.include_tasks: tang/services.yml

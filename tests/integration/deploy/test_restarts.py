@@ -11,6 +11,10 @@ KEY_HOST_WG = {
 }
 
 
+def firewall(deploy):
+    return deploy.run("tang", "tang/firewall.yml")
+
+
 def services(deploy):
     return deploy.run("tang", "tang/services.yml")
 
@@ -24,16 +28,18 @@ def tunnel(deploy):
 
 
 def test_second_deploy_leaves_firewall_and_watcher_alone(deploy):
+    deploy.write("systemd/luks-unlock-wg.service")
     deploy.write("etc/settings.json", "old")
     deploy.write("lib/luks_unlock/cli.py", "old")
-    first = {"firewall.service", "watcher.service", "tick.timer"}
-    assert services(deploy) == {f"restart luks-unlock-{name}" for name in first}
+    watching = {"restart luks-unlock-watcher.service", "restart luks-unlock-tick.timer"}
+    assert firewall(deploy) == {"restart luks-unlock-firewall.service"}
+    assert services(deploy) == watching
     deploy.write("lib/luks_unlock/__pycache__/cli.cpython-313.pyc")
-    assert services(deploy) == set()
+    assert firewall(deploy) | services(deploy) == set()
     deploy.write("lib/luks_unlock/cli.py", "new")
     assert services(deploy) == {"restart luks-unlock-watcher.service"}
     deploy.raw["servers"]["beta"]["tang_port"] = 7503
-    assert services(deploy) == {"restart luks-unlock-firewall.service"}
+    assert firewall(deploy) == {"restart luks-unlock-firewall.service"}
 
 
 def test_second_deploy_keeps_the_tunnels_up(tunnel):
@@ -50,6 +56,7 @@ def test_removed_peer_goes_even_when_the_first_deploy_broke_off(tunnel):
 
 
 def test_second_deploy_keeps_the_tang_sockets_open(deploy):
+    deploy.write("systemd/luks-unlock-firewall.service")
     one = {"luks_unlock_server": "alpha"}
     expected = {"restart luks-unlock-tang-alpha.socket"}
     assert deploy.run("tang", "tang/instance.yml", **one) == expected

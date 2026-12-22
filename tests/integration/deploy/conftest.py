@@ -10,6 +10,11 @@ from tests.integration.render import REPO
 
 HERE = Path(__file__).parent
 FOLDERS = ("ETC", "LIB", "STATE", "STARTED", "SYSTEMD", "TOR", "TOR_CLIENT")
+UNREACHABLE = {
+    "ansible_connection": "ssh",
+    "ansible_host": "127.0.0.1",
+    "ansible_port": 1,
+}
 STUBS = ("systemctl", "usermod")
 
 
@@ -17,11 +22,12 @@ class Deploy:
     def __init__(self, root: Path, raw: dict):
         self.root, self.raw = root, raw
         self.log = root / "systemctl.log"
+        self.lost: list[str] = []
+        self.offline: list[str] = []
         self.variables = {
             "LUKS_UNLOCK_TOR_USER": "root",
             "LUKS_UNLOCK_CLI": str(HERE / "cli.sh"),
             "LUKS_UNLOCK_TANGD": "/usr/libexec/tangd",
-            "ansible_connection": "local",
             "ansible_python_interpreter": sys.executable,
         }
         for name in FOLDERS:
@@ -53,12 +59,17 @@ class Deploy:
         return set(self.log.read_text().splitlines())
 
     def _play(self, fails: str) -> None:
-        hosts = ",".join(["tang", *self.raw["servers"], *self.raw["probes"]])
-        argv = ["-i", f"{hosts},", "-e", "@extra.json", "play.yml"]
+        names = ["tang", *self.raw["servers"], *self.raw["probes"]]
+        hosts = {name: {"ansible_connection": "local"} for name in names}
+        hosts |= dict.fromkeys(self.offline, UNREACHABLE)
+        self.write("hosts.json", json.dumps({"all": {"hosts": hosts}}))
+        argv = ["-i", "hosts.json", "-e", "@extra.json", "play.yml"]
         environment = os.environ | {
             "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
             "SYSTEMCTL_LOG": str(self.log),
             "SYSTEMCTL_FAILS": fails,
+            "SYSTEMD_DIR": self.variables["LUKS_UNLOCK_SYSTEMD_DIR"],
+            "LOST_SERVERS": json.dumps(self.lost),
             "ANSIBLE_PIPELINING": "True",
             "ANSIBLE_FILTER_PLUGINS": str(REPO / "filter_plugins"),
         }
