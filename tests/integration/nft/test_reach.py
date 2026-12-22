@@ -44,6 +44,13 @@ def test_a_window_opens_one_path_of_one_server(lab, source, other):
     assert not lab.reaches(WATCHER, TANG, ALPHA)
 
 
+def test_only_the_tunnel_and_the_host_itself_reach_the_watcher(lab):
+    assert lab.reaches(INSIDE_HOST, TANG, SSH, INSIDE)
+    assert not lab.reaches(INSIDE_HOST, TANG, CHANNEL, INSIDE)
+    assert lab.reaches(PROBE, TANG, CHANNEL)
+    assert lab.reaches(TANG, TANG, CHANNEL, KEY_HOST)
+
+
 def test_a_path_to_another_servers_port_stays_shut_even_when_listed(lab):
     open_path(lab, TRANSPORT, BETA)
     assert not lab.reaches(TRANSPORT, TANG, BETA)
