@@ -126,6 +126,8 @@ def on_presence(
     for server in settings.servers.values():
         if server.site != report["probe"]:
             continue
+        if server.lan_address not in observed and server.lost:
+            continue
         if server.lan_address not in observed:
             reason = (
                 f"presence report of {report['probe']} lacks key "

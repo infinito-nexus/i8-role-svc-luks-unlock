@@ -63,6 +63,13 @@ def test_report_missing_a_site_server_alarms_and_handles_the_others(settings, da
     assert "192.168.1.11" in missing.reason
 
 
+def test_report_of_a_probe_that_no_longer_watches_a_lost_server_is_fine(raw, data):
+    raw["servers"]["beta"]["lost"] = True
+    seen = {"192.168.1.10": None}
+    result = power_cut(settings_module.parse(raw), data, MATCH, seen)
+    assert result == events.outcome([])
+
+
 def test_endpoint_mismatch_alarm_names_probe_and_both_values(settings, data):
     other = presence.EndpointCheck(
         match=False, expected=("203.0.113.5",), observed="198.51.100.1"
