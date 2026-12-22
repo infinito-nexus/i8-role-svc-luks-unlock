@@ -8,6 +8,7 @@ HOST_KEY = re.compile(
     r"(?<!\S)(?P<type>ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))\s+"
     r"(?P<blob>AAAA[A-Za-z0-9+/]+=*)(?!\S)"
 )
+PORT_MAX = 65535
 MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 
 
@@ -27,6 +28,13 @@ def integer(data: dict, key: str, where: str) -> int:
     value = require(data, key, where)
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise LuksUnlockError(f"Key {where}.{key} must be a positive integer.")
+    return value
+
+
+def port(data: dict, key: str, where: str) -> int:
+    value = integer(data, key, where)
+    if value > PORT_MAX:
+        raise LuksUnlockError(f"Key {where}.{key} must be a port up to {PORT_MAX}.")
     return value
 
 

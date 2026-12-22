@@ -66,9 +66,9 @@ def _tang(data: dict) -> Tang:
         host=fields.text(section, "host", where),
         tpm2=fields.flag(section, "tpm2", where),
         address=fields.ipv4(section, "address", where),
-        watcher_port=fields.integer(section, "watcher_port", where),
+        watcher_port=fields.port(section, "watcher_port", where),
         watcher_max_pending=fields.integer(section, "watcher_max_pending", where),
-        wireguard_port=fields.integer(section, "wireguard_port", where),
+        wireguard_port=fields.port(section, "wireguard_port", where),
         endpoint=fields.text(section, "endpoint", where),
     )
 
@@ -85,7 +85,7 @@ def _transport_section(data: dict, transport: str, where: str) -> dict:
     return {
         "transport_address": None,
         "watcher_address": None,
-        "watcher_port": fields.integer(section, "watcher_port", inner),
+        "watcher_port": fields.port(section, "watcher_port", inner),
     }
 
 
@@ -100,7 +100,7 @@ def _server(name: str, data: dict) -> Server:
         lan_address=fields.ipv4(data, "lan_address", where),
         mac=fields.mac(data, "mac", where),
         dropbear_host_key=fields.host_key(data, "dropbear_host_key", where),
-        tang_port=fields.integer(data, "tang_port", where),
+        tang_port=fields.port(data, "tang_port", where),
         window_minutes=fields.integer(data, "window_minutes", where),
         grace_minutes=fields.integer(data, "grace_minutes", where),
         retry_seconds=fields.integer(data, "retry_seconds", where),
@@ -148,8 +148,10 @@ def _check_retry(server: Server) -> None:
         )
 
 
-def _check_links(servers: dict[str, Server], probes: dict[str, Probe]) -> None:
-    ports: dict[int, str] = {}
+def _check_links(
+    tang: Tang, servers: dict[str, Server], probes: dict[str, Probe]
+) -> None:
+    ports = {tang.watcher_port: "the watcher"}
     for server in servers.values():
         if server.site not in probes:
             raise LuksUnlockError(
@@ -158,8 +160,8 @@ def _check_links(servers: dict[str, Server], probes: dict[str, Probe]) -> None:
             )
         if server.tang_port in ports:
             raise LuksUnlockError(
-                f"Servers {ports[server.tang_port]} and {server.name} share "
-                f"tang_port {server.tang_port}."
+                f"Server {server.name} shares tang_port {server.tang_port} with "
+                f"{ports[server.tang_port]}."
             )
         ports[server.tang_port] = server.name
         _check_retry(server)
@@ -173,9 +175,10 @@ def parse(data: dict) -> Settings:
     probes_data = fields.mapping(fields.require(data, "probes", ROOT), f"{ROOT}.probes")
     servers = {name: _server(name, value) for name, value in servers_data.items()}
     probes = {name: _probe(name, value) for name, value in probes_data.items()}
-    _check_links(servers, probes)
+    tang = _tang(data)
+    _check_links(tang, servers, probes)
     return Settings(
-        tang=_tang(data),
+        tang=tang,
         alarm_target=_alarm_target(data),
         servers=servers,
         probes=probes,
