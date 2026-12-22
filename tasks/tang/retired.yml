@@ -1,4 +1,10 @@
 ---
+- name: "🛑 Stop the socket that the tang package opens on every address"
+  ansible.builtin.systemd_service:
+    name: tangd.socket
+    state: stopped
+    enabled: false
+
 - name: "🔍 Find the Tang sockets and onion services of earlier deploys"
   ansible.builtin.find:
     paths: "{{ LUKS_UNLOCK_SYSTEMD_DIR }}"
