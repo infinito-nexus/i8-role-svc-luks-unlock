@@ -8,6 +8,7 @@ from luks_unlock.errors import LuksUnlockError
 Look = Callable[[list[str]], str]
 KEYSCAN_TIMEOUT = "5"
 KEYSCAN_FIELDS = 3
+DROPBEAR = "SSH-2.0-dropbear"
 
 
 def load_config(path: Path) -> list[dict]:
@@ -15,23 +16,23 @@ def load_config(path: Path) -> list[dict]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise LuksUnlockError(f"Probe config {path} is unreadable or no JSON.") from exc
-    servers = fields.require(data, "servers", str(path))
-    if not isinstance(servers, list):
-        raise LuksUnlockError(f"Key {path}.servers must be a list.")
     return [
         {
             "lan_address": fields.ipv4(entry, "lan_address", f"{path}.servers"),
             "key_type": fields.text(entry, "key_type", f"{path}.servers"),
         }
-        for entry in servers
+        for entry in fields.sequence(data, "servers", str(path))
     ]
 
 
 def _host_key(look: Look, server: dict) -> str | None:
-    argv = ["ssh-keyscan", "-T", KEYSCAN_TIMEOUT, "-t", server["key_type"]]
-    for line in look([*argv, server["lan_address"]]).splitlines():
-        words = line.split()
-        if len(words) >= KEYSCAN_FIELDS and not line.startswith("#"):
+    address = server["lan_address"]
+    argv = ["ssh-keyscan", "-T", KEYSCAN_TIMEOUT, "-t", server["key_type"], address]
+    lines = look(argv).splitlines()
+    if not any(line.startswith(f"# {address}:22 {DROPBEAR}") for line in lines):
+        return None
+    for words in map(str.split, lines):
+        if len(words) >= KEYSCAN_FIELDS and words[0] == address:
             return f"{words[1]} {words[2]}"
     return None
 

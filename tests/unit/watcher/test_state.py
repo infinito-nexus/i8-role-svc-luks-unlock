@@ -1,9 +1,12 @@
 import stat
+import threading
 
 import pytest
 from luks_unlock import settings as settings_module
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.watcher import events, state
+
+from tests.unit import disk
 
 
 def test_init_creates_private_state_once(tmp_path):
@@ -35,6 +38,35 @@ def test_failed_update_inside_lock_writes_nothing(tmp_path):
         mark_then_fail(path)
     with state.locked(path) as data:
         assert data["lost"] == {}
+
+
+def mark_all(path, servers):
+    with state.locked(path) as data:
+        for server in servers:
+            events.on_tamper(data, server, 1.0)
+
+
+def test_a_write_that_breaks_off_keeps_the_old_state(tmp_path):
+    path = tmp_path / "state.json"
+    state.init(path)
+    mark_all(path, ["alpha"])
+    with disk.full_at(512), pytest.raises(OSError, match="too large"):
+        mark_all(path, [f"server-{number}" for number in range(100)])
+    with state.locked(path) as data:
+        assert set(data["lost"]) == {"alpha"}
+
+
+def test_a_waiting_writer_sees_the_change_it_waited_for(tmp_path):
+    path = tmp_path / "state.json"
+    state.init(path)
+    other = threading.Thread(target=mark_all, args=(path, ["beta"]))
+    with state.locked(path) as data:
+        other.start()
+        other.join(0.2)
+        events.on_tamper(data, "alpha", 1.0)
+    other.join()
+    with state.locked(path) as data:
+        assert set(data["lost"]) == {"alpha", "beta"}
 
 
 def test_lost_check_is_inventory_flag_or_state_mark(raw, data):

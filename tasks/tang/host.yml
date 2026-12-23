@@ -7,7 +7,6 @@
     group: root
     mode: "0700"
   loop:
-    - "{{ LUKS_UNLOCK_STATE_DIR }}"
     - "{{ LUKS_UNLOCK_KEY_DIR }}"
     - "{{ LUKS_UNLOCK_PUBLIC_DIR }}"
     - "{{ LUKS_UNLOCK_EXPORT_DIR }}"
@@ -43,6 +42,23 @@
 - name: "🔧 Remember which servers are lost"
   ansible.builtin.set_fact:
     luks_unlock_lost: "{{ (luks_unlock_keys.stdout | from_json).lost }}"
+    luks_unlock_away: []
+
+- name: "🛑 Stop what still runs for servers that are lost or gone"
+  ansible.builtin.include_tasks: tang/retired.yml
+
+- name: "👤 Create the {{ LUKS_UNLOCK_TOR_USER }} system user that firewall and channel name"
+  ansible.builtin.user:
+    name: "{{ LUKS_UNLOCK_TOR_USER }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: "🧱 Deploy the firewall before anything listens"
+  ansible.builtin.include_tasks: tang/firewall.yml
+
+- name: "🔌 Open the channel of the watcher before a tunnel or an onion leads to it"
+  ansible.builtin.include_tasks: tang/channel.yml
 
 - name: "🔑 Collect each active server's watcher key"
   ansible.builtin.include_tasks: tang/watcher_key.yml
@@ -87,22 +103,13 @@
   loop_control:
     loop_var: luks_unlock_server
 
-- name: "🔍 Find the Tang sockets of lost servers"
-  ansible.builtin.stat:
-    path: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-tang-' ~ lost_server ~ '.socket'] | path_join }}"
-  loop: "{{ luks_unlock_lost }}"
-  loop_control:
-    loop_var: lost_server
-  register: luks_unlock_lost_sockets
-
-- name: "🛑 Stop the Tang socket of every lost server"
-  ansible.builtin.systemd_service:
-    name: "luks-unlock-tang-{{ found.lost_server }}.socket"
-    state: stopped
-    enabled: false
-  loop: "{{ luks_unlock_lost_sockets.results | selectattr('stat.exists') | list }}"
-  loop_control:
-    loop_var: found
-
-- name: "🧱 Deploy the firewall, the watcher, the window timer and the exports"
+- name: "🧱 Deploy the watcher, the window timer and the exports"
   ansible.builtin.include_tasks: tang/services.yml
+
+- name: "🛑 Fail for the servers whose watcher key is not registered"
+  ansible.builtin.fail:
+    msg: >-
+      {{ luks_unlock_away | join(', ') }}: no watcher key registered, because the server
+      did not answer or sent something else than one unused key. The key it had before
+      stays valid, everything else is deployed. Look at the server, then deploy again.
+  when: luks_unlock_away | length > 0

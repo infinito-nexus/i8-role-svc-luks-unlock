@@ -1,5 +1,6 @@
 [Unit]
 Description=Forward the site LAN relay of {{ server.name }} to its Tang instance over WireGuard
+PartOf=luks-unlock-relay-{{ server.name }}.socket
 
 [Service]
 DynamicUser=yes

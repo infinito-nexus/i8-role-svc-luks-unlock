@@ -17,7 +17,7 @@ class Target:
     transport: str
     host: str
     port: int
-    socks_port: int | None
+    socks: str | None
 
 
 def load_target(path: Path) -> Target:
@@ -33,9 +33,7 @@ def load_target(path: Path) -> Target:
         transport=transport,
         host=fields.text(data, "host", where),
         port=fields.integer(data, "port", where),
-        socks_port=fields.integer(data, "socks_port", where)
-        if transport == "tor"
-        else None,
+        socks=fields.text(data, "socks", where) if transport == "tor" else None,
     )
 
 
@@ -50,7 +48,7 @@ def encode(kind: str, payload: dict) -> bytes:
 def decode(line: bytes) -> tuple[str, dict]:
     try:
         message = json.loads(line)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise LuksUnlockError("Watcher message is no JSON.") from exc
     kind = fields.text(message, "kind", "message")
     payload = fields.mapping(
@@ -80,7 +78,9 @@ def _socks_connect(sock: socket.socket, host: str, port: int) -> None:
 def _connect(target: Target) -> socket.socket:
     if target.transport == "wireguard":
         return socket.create_connection((target.host, target.port), TIMEOUT_SECONDS)
-    sock = socket.create_connection(("127.0.0.1", target.socks_port), TIMEOUT_SECONDS)
+    sock = socket.socket(socket.AF_UNIX)
+    sock.settimeout(TIMEOUT_SECONDS)
+    sock.connect(target.socks)
     _socks_connect(sock, target.host, target.port)
     return sock
 

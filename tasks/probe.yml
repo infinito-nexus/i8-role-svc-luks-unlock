@@ -58,14 +58,28 @@
   loop_control:
     loop_var: unit
 
-- name: "🚿 Start every relay socket and the presence report timer"
-  ansible.builtin.systemd_service:
-    name: "{{ unit }}"
-    state: restarted
-    enabled: true
-    daemon_reload: true
-  loop: >-
-    {{ LUKS_UNLOCK_SITE_SERVERS | map('regex_replace', '^(.*)$', 'luks-unlock-relay-\1.socket')
-       | list + ['luks-unlock-probe-report.timer'] }}
+- name: "🛑 Stop the relays of servers that are gone"
+  ansible.builtin.include_tasks: leftovers.yml
+  vars:
+    unit_patterns: luks-unlock-relay-*.socket
+    active_units: >-
+      {{ LUKS_UNLOCK_SITE_SERVERS
+         | map('regex_replace', '^(.*)$', 'luks-unlock-relay-\1.socket') | list }}
+
+- name: "🚿 Start every relay socket"
+  ansible.builtin.include_tasks: unit.yml
+  loop: "{{ LUKS_UNLOCK_SITE_SERVERS }}"
   loop_control:
-    loop_var: unit
+    loop_var: relay
+  vars:
+    unit_name: "luks-unlock-relay-{{ relay }}.socket"
+    unit_inputs:
+      - "{{ [LUKS_UNLOCK_SYSTEMD_DIR, unit_name] | path_join }}"
+      - "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-relay-' ~ relay ~ '.service'] | path_join }}"
+
+- name: "🚿 Start the presence report timer"
+  ansible.builtin.include_tasks: unit.yml
+  vars:
+    unit_name: luks-unlock-probe-report.timer
+    unit_inputs:
+      - "{{ [LUKS_UNLOCK_SYSTEMD_DIR, unit_name] | path_join }}"

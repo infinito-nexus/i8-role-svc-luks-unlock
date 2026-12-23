@@ -10,12 +10,15 @@ if FILES not in sys.path:
     sys.path.insert(0, FILES)
 settings = importlib.import_module("luks_unlock.settings")
 firewall = importlib.import_module("luks_unlock.deploy.firewall")
+channel = importlib.import_module("luks_unlock.watcher.channel")
 LuksUnlockError = importlib.import_module("luks_unlock.errors").LuksUnlockError
 
 
 def luks_unlock_settings(data: dict) -> dict:
     try:
-        return asdict(settings.parse(data))
+        parsed = settings.parse(data)
+        channel.senders(parsed)
+        return asdict(parsed)
     except LuksUnlockError as exc:
         raise AnsibleFilterError(str(exc)) from exc
 

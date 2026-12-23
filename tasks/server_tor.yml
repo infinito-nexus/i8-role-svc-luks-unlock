@@ -10,6 +10,7 @@
   ansible.builtin.file:
     path: "{{ directory }}"
     state: directory
+    follow: false
     owner: "{{ LUKS_UNLOCK_TOR_USER }}"
     group: "{{ LUKS_UNLOCK_TOR_USER }}"
     mode: "0700"
@@ -21,10 +22,17 @@
     loop_var: directory
 
 - name: "📥 Read the address of this server's watcher onion"
-  ansible.builtin.slurp:
-    src: "{{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ inventory_hostname ~ '-watcher', 'hostname'] | path_join }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ LUKS_UNLOCK_CLI }}"
+      - watcher-onion
+      - --onions
+      - "{{ LUKS_UNLOCK_TOR_DIR }}"
+      - --server
+      - "{{ inventory_hostname }}"
   delegate_to: "{{ LUKS_UNLOCK_TANG_HOST }}"
   register: luks_unlock_watcher_onion
+  changed_when: false
 
 - name: "🔐 Authorize this server's watcher key for its watcher onion"
   ansible.builtin.command:
@@ -34,7 +42,7 @@
       - --dir
       - "{{ LUKS_UNLOCK_WATCHER_KEY_DIR }}"
       - --onion
-      - "{{ luks_unlock_watcher_onion.content | b64decode | trim }}"
+      - "{{ luks_unlock_watcher_onion.stdout }}"
       - --out
       - "{{ [LUKS_UNLOCK_TOR_AUTH_DIR, 'watcher.auth_private'] | path_join }}"
   changed_when: true
@@ -42,6 +50,7 @@
 - name: "🔒 Hand the authorization file to {{ LUKS_UNLOCK_TOR_USER }}"
   ansible.builtin.file:
     path: "{{ [LUKS_UNLOCK_TOR_AUTH_DIR, 'watcher.auth_private'] | path_join }}"
+    follow: false
     owner: "{{ LUKS_UNLOCK_TOR_USER }}"
     group: "{{ LUKS_UNLOCK_TOR_USER }}"
     mode: "0600"
@@ -65,11 +74,13 @@
     tor_config: "{{ [LUKS_UNLOCK_TOR_CLIENT_DIR, 'torrc'] | path_join }}"
 
 - name: "🚿 Start the Tor client"
-  ansible.builtin.systemd_service:
-    name: luks-unlock-tor.service
-    state: restarted
-    enabled: true
-    daemon_reload: true
+  ansible.builtin.include_tasks: unit.yml
+  vars:
+    unit_name: luks-unlock-tor.service
+    unit_inputs:
+      - "{{ [LUKS_UNLOCK_SYSTEMD_DIR, unit_name] | path_join }}"
+      - "{{ [LUKS_UNLOCK_TOR_CLIENT_DIR, 'torrc'] | path_join }}"
+      - "{{ [LUKS_UNLOCK_TOR_AUTH_DIR, 'watcher.auth_private'] | path_join }}"
 
 - name: "📄 Point the sender at the watcher onion"
   ansible.builtin.template:
@@ -81,6 +92,5 @@
   vars:
     luks_unlock_target:
       transport: tor
-      host: "{{ luks_unlock_watcher_onion.content | b64decode | trim }}"
+      host: "{{ luks_unlock_watcher_onion.stdout }}"
       port: "{{ luks_unlock_settings.tang.watcher_port }}"
-      socks_port: "{{ LUKS_UNLOCK_TOR_SOCKS_PORT }}"

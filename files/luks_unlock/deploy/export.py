@@ -1,8 +1,9 @@
 import json
-import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from luks_unlock import storage
 from luks_unlock.deploy import keygen, transport, wireguard
 from luks_unlock.deploy.keys import Layout
 from luks_unlock.errors import LuksUnlockError
@@ -10,6 +11,7 @@ from luks_unlock.settings import Settings
 from luks_unlock.watcher import events
 
 ADV_REQUEST = b"GET /adv HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+ONION = re.compile(rb"[a-z2-7]{56}\.onion")
 
 
 @dataclass(frozen=True)
@@ -22,11 +24,19 @@ class Paths:
 
 def write_private(target: Path, content: bytes) -> None:
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    scratch = target.with_suffix(target.suffix + ".new")
-    descriptor = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "wb") as handle:
-        handle.write(content)
-    scratch.replace(target)
+    storage.save(target, content, storage.PRIVATE)
+
+
+def onion(onions: Path, server: str, service: str) -> str:
+    hostname = onions / f"luks-unlock-{server}-{service}" / "hostname"
+    if not hostname.exists():
+        raise LuksUnlockError(f"Onion hostname {hostname} of {server} is missing.")
+    # Exception: the Tor user owns that folder and can put a link to a root-only
+    # file there, so nothing but an onion address may leave this function.
+    address = hostname.read_bytes().strip()
+    if not ONION.fullmatch(address):
+        raise LuksUnlockError(f"{hostname} of {server} holds no onion address.")
+    return address.decode()
 
 
 def _section(
@@ -42,12 +52,9 @@ def _section(
             settings, server, private.decode().strip(), tang_public
         )
         return {"config": text}
-    hostname = paths.onions / f"luks-unlock-{server}-tang" / "hostname"
-    if not hostname.exists():
-        raise LuksUnlockError(f"Onion hostname {hostname} of {server} is missing.")
     secret = keygen.decrypt(runner, layout.transport(server) / "client_auth.key.cred")
     return {
-        "onion": hostname.read_text(encoding="utf-8").strip(),
+        "onion": onion(paths.onions, server, "tang"),
         "client_auth_key": secret.decode().strip(),
     }
 

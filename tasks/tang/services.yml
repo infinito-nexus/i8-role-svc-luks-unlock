@@ -1,16 +1,5 @@
 ---
-- name: "🧱 Render the closed-by-default firewall"
-  ansible.builtin.template:
-    src: tang/nftables.conf.j2
-    dest: "{{ LUKS_UNLOCK_NFT_FILE }}"
-    owner: root
-    group: root
-    mode: "0600"
-    validate: "nft -c -f %s"
-  vars:
-    ruleset: "{{ LUKS_UNLOCK_SETTINGS_RAW | luks_unlock_rules }}"
-
-- name: "📄 Render the firewall, watcher, tick service and timer units"
+- name: "📄 Render the tick service and timer units"
   ansible.builtin.template:
     src: "tang/{{ unit }}.j2"
     dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-' ~ unit] | path_join }}"
@@ -18,25 +7,33 @@
     group: root
     mode: "0644"
   loop:
-    - firewall.service
-    - watcher.service
     - tick.service
     - tick.timer
   loop_control:
     loop_var: unit
 
-- name: "🚿 Load the firewall, start the watcher and the window timer"
-  ansible.builtin.systemd_service:
-    name: "luks-unlock-{{ unit }}"
-    state: restarted
-    enabled: true
-    daemon_reload: true
+- name: "🔍 Find the program files of the watcher"
+  ansible.builtin.find:
+    paths: "{{ LUKS_UNLOCK_LIB_DIR }}"
+    patterns: "*.py"
+    recurse: true
+  register: luks_unlock_program
+
+- name: "🚿 Start the watcher and the window timer"
+  ansible.builtin.include_tasks: unit.yml
   loop:
-    - firewall.service
-    - watcher.service
-    - tick.timer
+    - name: watcher.service
+      reads: >-
+        {{ [LUKS_UNLOCK_CLI, LUKS_UNLOCK_SETTINGS_FILE]
+           + (luks_unlock_program.files | map(attribute='path') | sort) }}
+    - name: tick.timer
+      reads: []
   loop_control:
-    loop_var: unit
+    loop_var: started
+    label: "{{ started.name }}"
+  vars:
+    unit_name: "luks-unlock-{{ started.name }}"
+    unit_inputs: "{{ [[LUKS_UNLOCK_SYSTEMD_DIR, unit_name] | path_join] + started.reads }}"
 
 - name: "📤 Export each active server's transport config and Tang advertisement"
   ansible.builtin.command:

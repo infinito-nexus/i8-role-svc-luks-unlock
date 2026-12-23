@@ -1,11 +1,19 @@
 [Unit]
 Description=LUKS unlock watcher: release windows, alarms, watcher channel
-Requires=luks-unlock-firewall.service luks-unlock-wg.service
-After=luks-unlock-firewall.service luks-unlock-wg.service
+Requires=luks-unlock-firewall.service luks-unlock-wg.service luks-unlock-watcher.socket
+After=luks-unlock-firewall.service luks-unlock-wg.service luks-unlock-watcher.socket
+OnFailure={{ luks_unlock_settings.alarm_target }}%n.service
+# Exception: with RestartMode=direct a unit that is started again for ever never counts
+# as failed, so without a limit nobody would hear of a watcher that ends at every start.
+StartLimitIntervalSec=120
+StartLimitBurst=10
 
 [Service]
 ExecStart={{ LUKS_UNLOCK_CLI }} watch --settings {{ LUKS_UNLOCK_SETTINGS_FILE }} --state {{ LUKS_UNLOCK_STATE_FILE }}
 Restart=always
+# Exception: systemd 254 and later raise the alarm of OnFailure= at every single end
+# without it; older versions do not know it and need no such line.
+RestartMode=direct
 RestartSec=5
 
 [Install]

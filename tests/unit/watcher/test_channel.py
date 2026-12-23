@@ -5,7 +5,7 @@ from luks_unlock.watcher import channel
 
 WATCHER_ALPHA = channel.Route("wireguard", "10.77.2.10")
 TRANSPORT_ALPHA = channel.Route("wireguard", "10.77.1.10")
-ONION_BETA = channel.Route("tor", "7402")
+ONION_BETA = channel.Route("tor", "beta")
 PROBE_HOME = channel.Route("wireguard", "10.77.3.1")
 
 
@@ -30,7 +30,7 @@ def test_onion_message_counts_for_that_onion_server_only(settings):
         pytest.param(WATCHER_ALPHA, "presence", id="presence-via-server-watcher-key"),
         pytest.param(TRANSPORT_ALPHA, "presence", id="presence-via-transport-key"),
         pytest.param(channel.Route("wireguard", "10.77.9.9"), "reboot", id="unknown"),
-        pytest.param(channel.Route("tor", "7400"), "confirm", id="unknown-onion"),
+        pytest.param(channel.Route("tor", "alpha"), "confirm", id="unknown-onion"),
         pytest.param(WATCHER_ALPHA, "open-sesame", id="unknown-kind"),
     ],
 )

@@ -1,42 +1,57 @@
 ---
-- name: "🔑 Let {{ luks_unlock_server }} make its own watcher key, keeping only the public half here"
-  ansible.builtin.command:
-    argv:
-      - "{{ LUKS_UNLOCK_CLI }}"
-      - watcher-key
-      - --dir
-      - "{{ LUKS_UNLOCK_WATCHER_KEY_DIR }}"
-      - --transport
-      - "{{ luks_unlock_settings.servers[luks_unlock_server].transport }}"
-  delegate_to: "{{ luks_unlock_server }}"
-  register: luks_unlock_watcher_public
-  changed_when: false
-
-- name: "📥 Register the watcher key of {{ luks_unlock_server }}"
-  ansible.builtin.command:
-    argv: "{{ luks_unlock_register_argv + [luks_unlock_watcher_public.stdout] }}"
-  register: luks_unlock_registered
-  changed_when: luks_unlock_registered.stdout == 'changed'
-  failed_when: >-
-    luks_unlock_registered.rc != 0 and 'revoked' not in luks_unlock_registered.stderr
-
-- name: "🔁 Rotate the revoked watcher key of {{ luks_unlock_server }} and register it again"
-  when: luks_unlock_registered.rc != 0
+- name: "🔑 Take the watcher key of {{ luks_unlock_server }}"
+  ignore_unreachable: true
+  # Exception: a server can answer with facts, and without this they would replace those of
+  # the Tang host for the rest of the deploy.
+  delegate_facts: true
   block:
-    - name: "🔑 Make a new watcher key on {{ luks_unlock_server }}"
+    - name: "🔑 Let {{ luks_unlock_server }} make its own watcher key, keeping only the public half here"
       ansible.builtin.command:
         argv:
           - "{{ LUKS_UNLOCK_CLI }}"
-          - rotate-watcher-key
+          - watcher-key
           - --dir
           - "{{ LUKS_UNLOCK_WATCHER_KEY_DIR }}"
           - --transport
           - "{{ luks_unlock_settings.servers[luks_unlock_server].transport }}"
       delegate_to: "{{ luks_unlock_server }}"
-      register: luks_unlock_rotated
-      changed_when: true
+      register: luks_unlock_watcher_public
+      changed_when: false
 
-    - name: "📥 Register the rotated watcher key of {{ luks_unlock_server }}"
+    - name: "🛑 Register nothing for a server that does not answer"
+      ansible.builtin.fail:
+        msg: "{{ luks_unlock_server }} does not answer."
+      when: luks_unlock_watcher_public is unreachable
+
+    - name: "📥 Register the watcher key of {{ luks_unlock_server }}"
       ansible.builtin.command:
-        argv: "{{ luks_unlock_register_argv + [luks_unlock_rotated.stdout] }}"
-      changed_when: true
+        argv: "{{ luks_unlock_register_argv + [luks_unlock_watcher_public.stdout] }}"
+      register: luks_unlock_registered
+      changed_when: luks_unlock_registered.stdout == 'changed'
+      failed_when: >-
+        luks_unlock_registered.rc != 0 and 'revoked' not in luks_unlock_registered.stderr
+
+    - name: "🔁 Rotate the revoked watcher key of {{ luks_unlock_server }} and register it again"
+      when: luks_unlock_registered.rc != 0
+      block:
+        - name: "🔑 Make a new watcher key on {{ luks_unlock_server }}"
+          ansible.builtin.command:
+            argv:
+              - "{{ LUKS_UNLOCK_CLI }}"
+              - rotate-watcher-key
+              - --dir
+              - "{{ LUKS_UNLOCK_WATCHER_KEY_DIR }}"
+              - --transport
+              - "{{ luks_unlock_settings.servers[luks_unlock_server].transport }}"
+          delegate_to: "{{ luks_unlock_server }}"
+          register: luks_unlock_rotated
+          changed_when: true
+
+        - name: "📥 Register the rotated watcher key of {{ luks_unlock_server }}"
+          ansible.builtin.command:
+            argv: "{{ luks_unlock_register_argv + [luks_unlock_rotated.stdout] }}"
+          changed_when: true
+  rescue:
+    - name: "📝 Keep the registered key of {{ luks_unlock_server }} and name the server at the end"
+      ansible.builtin.set_fact:
+        luks_unlock_away: "{{ luks_unlock_away + [luks_unlock_server] }}"

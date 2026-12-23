@@ -44,6 +44,7 @@ def rules(settings: Settings) -> dict:
                 "tang_port": server.tang_port,
                 "log_prefix": journal.log_prefix(server.name),
                 "peers": _peers(settings, server),
+                "onion": server.transport == "tor",
             }
             for server in sorted(
                 settings.servers.values(), key=lambda entry: entry.name
@@ -66,6 +67,10 @@ def element(settings: Settings, server: str, path: str) -> str:
 
 def element_argv(action: str, value: str) -> list[str]:
     return ["nft", action, "element", *TABLE, OPEN_SET, value]
+
+
+def table_argv() -> list[str]:
+    return ["nft", "list", "table", *TABLE]
 
 
 def list_argv() -> list[str]:

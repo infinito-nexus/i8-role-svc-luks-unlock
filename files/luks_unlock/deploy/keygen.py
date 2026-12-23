@@ -1,9 +1,11 @@
 import base64
 import json
 import re
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
+from luks_unlock import storage
 from luks_unlock.errors import LuksUnlockError
 
 Runner = Callable[[list[str], bytes], bytes]
@@ -11,24 +13,36 @@ TANG_ALGORITHMS = ("ES512", "ECMR")
 THUMBPRINT = re.compile(r"[A-Za-z0-9_-]{20,}")
 X25519_RAW = 32
 AUTH_PREFIX = "descriptor:x25519:"
+# Exception: Tor loads a key of zeros, but ends when it publishes the onion, and with it
+# the onions of all other servers.
+PUBLIC_FORMS = {
+    "wireguard": re.compile(r"(?!A{43})[A-Za-z0-9+/]{42}[AEIMQUYcgkosw480]="),
+    "tor": re.compile(rf"{AUTH_PREFIX}(?!A{{52}})[A-Z2-7]{{51}}[AQ]"),
+}
 
 
 def encrypt(runner: Runner, key: str, name: str, secret: bytes, target: Path) -> None:
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     argv = ["systemd-creds", "encrypt", f"--with-key={key}", f"--name={name}"]
-    runner([*argv, "-", str(target)], secret)
+    runner([*argv, "-", str(storage.scratch(target))], secret)
+    storage.publish(target)
 
 
 def decrypt(runner: Runner, source: Path) -> bytes:
-    return runner(["systemd-creds", "decrypt", str(source), "-"], b"")
+    name = source.name.removesuffix(".cred")
+    argv = ["systemd-creds", "decrypt", f"--name={name}", str(source), "-"]
+    return runner(argv, b"")
 
 
 def write_public(target: Path, text: str) -> None:
     target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-    target.write_text(text.strip() + "\n", encoding="utf-8")
+    storage.save(target, text.strip().encode() + b"\n", storage.PUBLIC)
 
 
 def tang_keys(runner: Runner, key: str, directory: Path) -> None:
+    fresh = storage.scratch(directory)
+    if fresh.exists():
+        shutil.rmtree(fresh)
     for algorithm in TANG_ALGORITHMS:
         jwk = runner(["jose", "jwk", "gen", "-i", json.dumps({"alg": algorithm})], b"")
         thumbprint = runner(["jose", "jwk", "thp", "-i", "-"], jwk).decode().strip()
@@ -37,7 +51,8 @@ def tang_keys(runner: Runner, key: str, directory: Path) -> None:
                 f"jose returned no usable thumbprint for {directory}."
             )
         name = f"{thumbprint}.jwk"
-        encrypt(runner, key, name, jwk, directory / f"{name}.cred")
+        encrypt(runner, key, name, jwk, fresh / f"{name}.cred")
+    storage.publish(directory)
 
 
 def wireguard_pair(runner: Runner) -> tuple[bytes, str]:
@@ -64,3 +79,6 @@ def x25519_pair(runner: Runner) -> tuple[bytes, str]:
     private = AUTH_PREFIX + _b32(_raw_tail(der, "private"))
     public = AUTH_PREFIX + _b32(_raw_tail(public_der, "public"))
     return private.encode(), public
+
+
+PAIRS = {"wireguard": wireguard_pair, "tor": x25519_pair}

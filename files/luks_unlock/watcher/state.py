@@ -4,7 +4,9 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TextIO
 
+from luks_unlock import storage
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.settings import Settings
 
@@ -24,36 +26,49 @@ def _validate(path: Path, data: object) -> dict:
     return data
 
 
+def _text(data: dict) -> str:
+    return json.dumps(data, indent=2, sort_keys=True)
+
+
+def _save(path: Path, text: str) -> None:
+    storage.save(path, text.encode(), storage.PRIVATE)
+
+
 def init(path: Path) -> bool:
-    try:
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
+    if path.exists():
         return False
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        json.dump(empty(), handle)
+    _save(path, _text(empty()))
     return True
 
 
 @contextmanager
-def locked(path: Path) -> Iterator[dict]:
-    try:
-        handle = path.open("r+", encoding="utf-8")
-    except OSError as exc:
-        raise LuksUnlockError(
-            f"State file {path} is unreadable; run the deploy."
-        ) from exc
-    with handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+def _held(path: Path) -> Iterator[TextIO]:
+    while True:
         try:
-            data = _validate(path, json.load(handle))
+            handle = path.open(encoding="utf-8")
+        except OSError as exc:
+            raise LuksUnlockError(
+                f"State file {path} is unreadable; run the deploy."
+            ) from exc
+        with handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            if os.path.samestat(os.fstat(handle.fileno()), path.stat()):
+                yield handle
+                return
+
+
+@contextmanager
+def locked(path: Path) -> Iterator[dict]:
+    with _held(path) as handle:
+        try:
+            before = handle.read()
+            data = _validate(path, json.loads(before))
         except ValueError as exc:
             raise LuksUnlockError(f"State file {path} holds no valid JSON.") from exc
         yield data
-        handle.seek(0)
-        handle.truncate()
-        json.dump(data, handle, indent=2, sort_keys=True)
-        handle.flush()
-        os.fsync(handle.fileno())
+        after = _text(data)
+        if after != before:
+            _save(path, after)
 
 
 def lost(settings: Settings, data: dict) -> set[str]:

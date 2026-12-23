@@ -7,9 +7,21 @@
     group: root
     mode: "0644"
 
-- name: "🚿 Bring {{ LUKS_UNLOCK_WG_INTERFACE }} up"
+- name: "🚿 Listen for the peers, again when a key or a peer changed"
+  ansible.builtin.include_tasks: unit.yml
+  when: wg_listen_port != 0
+  vars:
+    unit_name: luks-unlock-wg.service
+    unit_inputs:
+      - "{{ [LUKS_UNLOCK_SYSTEMD_DIR, unit_name] | path_join }}"
+      - "{{ LUKS_UNLOCK_WG_UP }}"
+      - "{{ LUKS_UNLOCK_WG_PEERS }}"
+      - "{{ wg_credential }}"
+
+- name: "🚿 Dial the key host and look up its address again"
   ansible.builtin.systemd_service:
     name: luks-unlock-wg.service
     state: restarted
     enabled: true
     daemon_reload: true
+  when: wg_listen_port == 0

@@ -1,11 +1,19 @@
 [Unit]
 Description=Tang of LUKS unlock server {{ server.name }}
+CollectMode=inactive-or-failed
 
 [Service]
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal
+# Exception: journald drops the lines of a unit that logs too fast, so a flood of requests
+# would hide the answered one that has to raise the alarm.
+LogRateLimitBurst=100000000
+# Exception: Tang waits forever for the rest of a request, and the firewall of a closed
+# window hides the end of the connection. 64 such leftovers shut the port for good.
+RuntimeMaxSec=30
 DynamicUser=yes
+ExecCondition=+/usr/sbin/nft --check delete table inet luks_unlock
 {% for path in credentials %}
 LoadCredentialEncrypted={{ path | basename | regex_replace('\.cred$', '') }}:{{ path }}
 {% endfor %}

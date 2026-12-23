@@ -1,28 +1,24 @@
 ---
-- name: "👤 Create the {{ LUKS_UNLOCK_TOR_USER }} system user"
-  ansible.builtin.user:
-    name: "{{ LUKS_UNLOCK_TOR_USER }}"
-    system: true
-    shell: /usr/sbin/nologin
-    create_home: false
-
-- name: "📁 Create the Tor data directories"
+- name: "📁 Create the Tor data directory and one per onion service"
   ansible.builtin.file:
     path: "{{ directory }}"
     state: directory
+    follow: false
     owner: "{{ LUKS_UNLOCK_TOR_USER }}"
     group: "{{ LUKS_UNLOCK_TOR_USER }}"
     mode: "0700"
-  loop:
-    - "{{ LUKS_UNLOCK_TOR_DIR }}"
-    - "{{ [LUKS_UNLOCK_TOR_DIR, 'data'] | path_join }}"
+  loop: >-
+    {{ [LUKS_UNLOCK_TOR_DIR, LUKS_UNLOCK_TOR_DIR ~ '/data']
+       + (LUKS_UNLOCK_TOR_SERVERS | product(['tang', 'watcher']) | map('join', '-')
+          | map('regex_replace', '^', LUKS_UNLOCK_TOR_DIR ~ '/luks-unlock-') | list) }}
   loop_control:
     loop_var: directory
 
-- name: "📁 Create one Tang and one watcher onion directory per Tor server"
+- name: "📁 Create the folder for the clients of every onion service"
   ansible.builtin.file:
     path: "{{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ onion.0 ~ '-' ~ onion.1, 'authorized_clients'] | path_join }}"
     state: directory
+    follow: false
     owner: "{{ LUKS_UNLOCK_TOR_USER }}"
     group: "{{ LUKS_UNLOCK_TOR_USER }}"
     mode: "0700"
@@ -64,11 +60,14 @@
     tor_config: "{{ [LUKS_UNLOCK_TOR_DIR, 'torrc'] | path_join }}"
 
 - name: "🚿 Start the onion services"
-  ansible.builtin.systemd_service:
-    name: luks-unlock-tor.service
-    state: restarted
-    enabled: true
-    daemon_reload: true
+  ansible.builtin.include_tasks: unit.yml
+  vars:
+    unit_name: luks-unlock-tor.service
+    unit_inputs: >-
+      {{ [[LUKS_UNLOCK_SYSTEMD_DIR, unit_name] | path_join, [LUKS_UNLOCK_TOR_DIR, 'torrc'] | path_join]
+         + (LUKS_UNLOCK_TOR_SERVERS | product(['tang', 'watcher']) | map('join', '-')
+            | map('regex_replace', '^(.*)$',
+                  LUKS_UNLOCK_TOR_DIR ~ '/luks-unlock-\1/authorized_clients/client.auth') | list) }}
 
 - name: "⏳ Wait for every onion hostname"
   ansible.builtin.wait_for:

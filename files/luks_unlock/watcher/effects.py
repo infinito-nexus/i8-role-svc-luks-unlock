@@ -1,6 +1,7 @@
 import sys
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 from luks_unlock.deploy import firewall
 from luks_unlock.deploy.keygen import Runner
@@ -14,7 +15,8 @@ LEFT_AS = {"delete": "kept", "add": "missing"}
 
 def alarm_line(alarm: events.Alarm) -> str:
     at = datetime.fromtimestamp(alarm.at, UTC).isoformat(timespec="seconds")
-    return f"luks-unlock-alarm: server={alarm.server} at={at} reason={alarm.reason}"
+    line = f"luks-unlock-alarm: server={alarm.server} at={at} reason={alarm.reason}"
+    return "".join(char if char.isprintable() else "?" for char in line)
 
 
 def _escape(text: str, runner: Runner) -> str:
@@ -44,6 +46,19 @@ def deliver(settings: Settings, alarm: events.Alarm, runner: Runner) -> None:
 def host_alarm(settings: Settings, reason: str, runner: Runner) -> None:
     alarm = events.Alarm(settings.tang.host, reason, time.time())
     deliver(settings, alarm, runner)
+
+
+def restore_rules(settings: Settings, rules: Path, runner: Runner) -> None:
+    try:
+        runner(firewall.table_argv(), b"")
+    except LuksUnlockError:
+        reason = "the firewall table was gone and Tang open to every peer: "
+        try:
+            runner(["nft", "--file", str(rules)], b"")
+            reason += "rules loaded again"
+        except LuksUnlockError as exc:
+            reason += f"the next tick retries: {exc}"
+        host_alarm(settings, reason, runner)
 
 
 def _listed(settings: Settings, runner: Runner) -> set[str]:
@@ -82,7 +97,11 @@ def prune(settings: Settings, keep: set[str], runner: Runner) -> None:
 
 def apply(settings: Settings, outcome: events.Outcome, runner: Runner) -> None:
     if outcome.closed:
-        closed = {firewall.element(settings, *item) for item in outcome.closed}
+        closed = {
+            firewall.element(settings, server, path)
+            for server, path in outcome.closed
+            if server in settings.servers
+        }
         for element in sorted(closed & _listed(settings, runner)):
             _change(settings, "delete", element, runner)
     for item in outcome.opened:

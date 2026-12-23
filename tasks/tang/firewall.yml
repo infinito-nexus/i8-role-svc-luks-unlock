@@ -1,0 +1,27 @@
+---
+- name: "🧱 Render the closed-by-default firewall"
+  ansible.builtin.template:
+    src: tang/nftables.conf.j2
+    dest: "{{ LUKS_UNLOCK_NFT_FILE }}"
+    owner: root
+    group: root
+    mode: "0600"
+    validate: "nft -c -f %s"
+  vars:
+    ruleset: "{{ LUKS_UNLOCK_SETTINGS_RAW | luks_unlock_rules }}"
+
+- name: "📄 Render the firewall unit"
+  ansible.builtin.template:
+    src: tang/firewall.service.j2
+    dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-firewall.service'] | path_join }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: "🚿 Load the firewall"
+  ansible.builtin.include_tasks: unit.yml
+  vars:
+    unit_name: luks-unlock-firewall.service
+    unit_inputs:
+      - "{{ [LUKS_UNLOCK_SYSTEMD_DIR, unit_name] | path_join }}"
+      - "{{ LUKS_UNLOCK_NFT_FILE }}"

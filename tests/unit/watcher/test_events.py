@@ -1,3 +1,4 @@
+import pytest
 from luks_unlock import settings as settings_module
 from luks_unlock.policy import history, presence
 from luks_unlock.watcher import events
@@ -34,11 +35,39 @@ def test_repeated_trigger_while_open_neither_alarms_nor_counts(settings, data):
     assert data["opened"]["alpha"] == [NOW]
 
 
+@pytest.mark.parametrize("served_at", [NOW + 60, None])
+def test_reboot_after_a_used_or_expired_window_opens_a_new_one(
+    settings, data, served_at
+):
+    power_cut(settings, data, MATCH, SEEN)
+    if served_at is not None:
+        events.on_served(data, "alpha", served_at)
+    later = NOW + (120 if served_at else 600)
+    result = events.on_reboot(settings, data, "alpha", later)
+    assert result.closed == [("alpha", "relay")]
+    assert result.opened == [("alpha", "direct")]
+    assert data["opened"]["alpha"] == [NOW, later]
+    assert events.open_windows(settings, data, later + 599) == {"alpha"}
+
+
+def test_server_still_waiting_after_its_answer_gets_no_second_window(settings, data):
+    power_cut(settings, data, MATCH, SEEN)
+    events.on_served(data, "alpha", NOW)
+    assert power_cut(settings, data, MATCH, SEEN) == events.outcome([])
+
+
 def test_report_missing_a_site_server_alarms_and_handles_the_others(settings, data):
     result = power_cut(settings, data, MATCH, {"192.168.1.10": SEEN["192.168.1.10"]})
     assert result.opened == [("alpha", "relay")]
     (missing,) = [alarm for alarm in result.alarms if alarm.server == "beta"]
     assert "192.168.1.11" in missing.reason
+
+
+def test_report_of_a_probe_that_no_longer_watches_a_lost_server_is_fine(raw, data):
+    raw["servers"]["beta"]["lost"] = True
+    seen = {"192.168.1.10": None}
+    result = power_cut(settings_module.parse(raw), data, MATCH, seen)
+    assert result == events.outcome([])
 
 
 def test_endpoint_mismatch_alarm_names_probe_and_both_values(settings, data):
@@ -100,6 +129,11 @@ def test_unknown_confirmation_alarms_and_changes_nothing(data):
     result = events.on_confirm(data, "alpha", "f" * 64, NOW)
     assert len(result.alarms) == 1
     assert data["history"] == before
+
+
+def test_refusal_says_where_the_request_came_from():
+    (alarm,) = events.on_refused("alpha", "10.77.1.10", NOW).alarms
+    assert "10.77.1.10" in alarm.reason
 
 
 def test_served_request_moves_close_to_grace_after_it(settings, data):

@@ -15,6 +15,15 @@
   vars:
     luks_unlock_tang_public: "{{ luks_unlock_tang_public_file.content | b64decode | trim }}"
 
+- name: "🧱 Let only root of this node speak through the tunnel to the watcher"
+  ansible.builtin.template:
+    src: node/nftables.conf.j2
+    dest: "{{ LUKS_UNLOCK_NFT_FILE }}"
+    owner: root
+    group: root
+    mode: "0600"
+    validate: "nft -c -f %s"
+
 - name: "🔗 Bring this node's WireGuard interface up"
   ansible.builtin.include_tasks: wireguard.yml
   vars:

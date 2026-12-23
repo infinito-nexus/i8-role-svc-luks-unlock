@@ -47,12 +47,14 @@ def _tamper(call: Call) -> events.Outcome:
 
 
 def _failed(call: Call) -> events.Outcome:
-    fields.require(call.payload, "paths", "payload")
+    fields.sequence(call.payload, "paths", "payload")
     result = events.on_failed_update(call.sender, call.payload, call.now)
     return events.merge([result, events.outcome(_digest_anomaly(call))])
 
 
 def _confirm(call: Call) -> events.Outcome:
+    if DIGEST not in call.payload:
+        return events.outcome([])
     sha256 = fields.text(call.payload, DIGEST, "payload")
     return events.on_confirm(call.data, call.sender, sha256, call.now)
 

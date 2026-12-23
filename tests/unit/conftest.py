@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 from pathlib import Path
 
@@ -48,7 +49,6 @@ RAW = {
             "grace_minutes": 5,
             "retry_seconds": 60,
             "daily_limit": 2,
-            "tor": {"watcher_port": 7402},
         },
     },
     "probes": {
@@ -56,18 +56,15 @@ RAW = {
             "endpoint": "203.0.113.5",
             "tunnel_address": "10.77.3.1",
             "relay_address": "192.168.1.2",
-            "watcher_public_key": "probe-public-key",
+            "watcher_public_key": "PROBE00000000000000000000000000000000000000=",
             "boot_grace_minutes": 15,
         },
     },
 }
 
 
-THUMBPRINT = b"Q2hlY2tUaHVtYnByaW50VmFsdWU"
 ADV = b'{"payload": "eyJrZXlzIjpbXX0", "signatures": []}'
 FIXED = {
-    ("jose", "jwk", "gen"): b'{"kty": "EC"}',
-    ("jose", "jwk", "thp"): THUMBPRINT + b"\n",
     ("systemd-creds", "decrypt"): b"decrypted-secret\n",
     ("wg", "genkey"): b"PRIVATEKEY=\n",
     ("wg", "pubkey"): b"PUBLICKEY=\n",
@@ -91,6 +88,8 @@ class FakeRunner:
                 {"set": {"elem": elem}},
             ]
             return json.dumps({"nftables": listing}).encode()
+        if argv[1] == "list":
+            return b""
         if argv[1] == "add":
             self.elements.add(argv[-1])
         elif argv[-1] not in self.elements:
@@ -99,8 +98,12 @@ class FakeRunner:
             self.elements.discard(argv[-1])
         return b""
 
-    def __call__(self, argv, _stdin):
+    def __call__(self, argv, stdin):
         self.calls.append(argv)
+        if argv[:3] == ["jose", "jwk", "gen"]:
+            return argv[-1].encode()
+        if argv[:3] == ["jose", "jwk", "thp"]:
+            return hashlib.sha256(stdin).hexdigest().encode() + b"\n"
         if argv[0] == "systemd-creds" and argv[1] == "encrypt":
             Path(argv[-1]).touch()
         if argv[0] == "nft":

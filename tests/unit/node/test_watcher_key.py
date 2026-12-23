@@ -4,6 +4,7 @@ import pytest
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.node import watcher_key
 
+from tests.unit import disk
 from tests.unit.conftest import FakeRunner
 
 
@@ -14,6 +15,14 @@ def test_key_is_generated_once_and_private_to_root(tmp_path, runner):
     assert again.calls == []
     key = tmp_path / "w" / "wireguard.key"
     assert stat.S_IMODE(key.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize("transport", ["wireguard", "tor"])
+def test_key_is_made_again_after_a_full_disk(tmp_path, runner, transport):
+    with disk.full_at(0), pytest.raises(OSError, match="too large"):
+        watcher_key.ensure(tmp_path / "w", transport, runner)
+    assert watcher_key.ensure(tmp_path / "w", transport, runner)
+    assert (tmp_path / "w" / f"{transport}.key").read_text()
 
 
 def test_rotation_generates_a_new_key(tmp_path, runner):
@@ -31,6 +40,22 @@ def test_tor_auth_file_binds_the_key_to_the_watcher_onion(tmp_path, runner):
     assert label == "abc234"
     assert secret.startswith("descriptor:x25519:")
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize(
+    "planted", ["watcher.auth_private", ".watcher.auth_private.new"]
+)
+def test_tor_auth_leaves_the_file_behind_a_planted_link_alone(
+    tmp_path, runner, planted
+):
+    watcher_key.ensure(tmp_path / "w", "tor", runner)
+    foreign, target = tmp_path / "foreign", tmp_path / "auth" / "watcher.auth_private"
+    foreign.write_text("untouched")
+    target.parent.mkdir()
+    target.with_name(planted).symlink_to(foreign)
+    watcher_key.tor_auth(tmp_path / "w", "abc.onion", target)
+    assert foreign.read_text() == "untouched"
+    assert not target.is_symlink()
 
 
 def test_tor_auth_without_key_fails(tmp_path):

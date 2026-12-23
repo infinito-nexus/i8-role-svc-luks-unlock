@@ -1,0 +1,17 @@
+---
+- name: "🔍 Find the units of earlier deploys"
+  ansible.builtin.find:
+    paths: "{{ LUKS_UNLOCK_SYSTEMD_DIR }}"
+    patterns: "{{ unit_patterns }}"
+  register: luks_unlock_found_units
+
+- name: "🛑 Stop those that belong to no active server"
+  ansible.builtin.systemd_service:
+    name: "{{ unit }}"
+    state: stopped
+    enabled: false
+  loop: >-
+    {{ luks_unlock_found_units.files | map(attribute='path') | map('basename')
+       | difference(active_units) | sort }}
+  loop_control:
+    loop_var: unit

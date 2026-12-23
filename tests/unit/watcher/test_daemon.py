@@ -1,17 +1,19 @@
 import errno
 import json
+import os
 import selectors
 import socket
 import time
 from contextlib import ExitStack
 from functools import partial
 
+import pytest
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.policy import window
-from luks_unlock.watcher import channel, connections, daemon, dispatch, protocol, state
+from luks_unlock.watcher import channel, connections, daemon, protocol, state
 
-NOW_LINE = "10.77.3.1 POST /rec/abc => 200 (src/tangd.c:168)"
 ROUTE = channel.Route("wireguard", "10.77.2.10")
+HANDED_OVER = 200
 
 
 class ExhaustedSocket:
@@ -135,28 +137,6 @@ def test_peer_gone_before_the_reply_raises_no_alarm(ctx, runner):
     assert _event_failures(runner) == []
 
 
-def test_connections_beyond_the_cap_wait_until_a_slot_frees(ctx, runner, monkeypatch):
-    monkeypatch.setattr(daemon, "TICK_SECONDS", 0.02)
-    limit = ctx.settings.tang.watcher_max_pending
-    with ExitStack() as stack:
-        selector = stack.enter_context(selectors.DefaultSelector())
-        server = stack.enter_context(socket.create_server(("127.0.0.1", 0)))
-        intake = _intake(selector, [daemon.Listener(server, "wireguard")], limit)
-        daemon.resume(intake, time.time())
-        clients = [
-            stack.enter_context(socket.create_connection(server.getsockname(), 5))
-            for _ in range(limit + 1)
-        ]
-        for _ in range(5):
-            daemon.cycle(ctx, intake, runner)
-        assert connections.pending(selector) == limit
-        clients[0].sendall(protocol.encode("reboot", {}))
-        for _ in range(5):
-            daemon.cycle(ctx, intake, runner)
-        assert json.loads(clients[0].makefile("rb").readline())["ok"] is False
-        assert connections.pending(selector) == limit
-
-
 def test_descriptor_exhaustion_alarms_once_and_does_not_spin(ctx, runner, monkeypatch):
     monkeypatch.setattr(daemon, "TICK_SECONDS", 0.02)
     passes = 20
@@ -181,36 +161,26 @@ def test_watcher_start_removes_elements_left_without_a_window(ctx, runner):
     assert runner.elements == {kept}
 
 
-def test_served_journal_line_starts_the_grace(ctx, runner):
-    route = channel.Route("wireguard", "10.77.2.10")
-    dispatch.handle(ctx, route, protocol.encode("reboot", {}), time.time())
-    entry = {"_SYSTEMD_UNIT": "luks-unlock-tang-alpha@1.service", "MESSAGE": NOW_LINE}
-    daemon.journal_event(ctx, json.dumps(entry).encode(), runner)
-    with state.locked(ctx.state_path) as data:
-        assert data["windows"]["alpha"]["first_served_at"] is not None
+def test_watcher_takes_over_the_sockets_that_systemd_holds(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "channel").mkdir()
+    monkeypatch.setattr(daemon, "FIRST_SOCKET", HANDED_OVER)
+    monkeypatch.setenv("LISTEN_FDS", "2")
+    with ExitStack() as stack:
+        port = stack.enter_context(socket.create_server(("127.0.0.1", 0)))
+        file = stack.enter_context(socket.socket(socket.AF_UNIX))
+        file.bind("channel/beta")
+        for number, held in enumerate((port, file), HANDED_OVER):
+            os.dup2(held.fileno(), number)
+        tunnel, onion = daemon.listeners()
+        stack.enter_context(tunnel.sock)
+        stack.enter_context(onion.sock)
+        by_address = daemon.route_of(tunnel, ("10.77.2.10", 40000))
+        assert by_address == channel.Route("wireguard", "10.77.2.10")
+        assert daemon.route_of(onion, "") == channel.Route("tor", "beta")
 
 
-def test_unrelated_journal_lines_are_ignored(ctx, runner):
-    daemon.journal_event(ctx, b'{"MESSAGE": "hello"}', runner)
-    daemon.journal_event(ctx, b"not json", runner)
-    assert runner.calls == []
-
-
-def test_refusal_in_the_kernel_log_raises_an_alarm(ctx, runner):
-    line = {"MESSAGE": "luks-unlock-refused-beta: IN=wg-luks SRC=10.77.1.11"}
-    daemon.journal_event(ctx, json.dumps(line).encode(), runner)
-    assert runner.commands("systemctl", "start")
-
-
-def test_onion_listener_route_names_its_port(settings):
-    assert daemon.tor_ports(settings) == [7402]
-    with socket.create_server(("127.0.0.1", 0)) as sock:
-        route = daemon.route_of(daemon.Listener(sock, "tor"), ("127.0.0.1", 5))
-        assert route == channel.Route("tor", str(sock.getsockname()[1]))
-
-
-def test_wireguard_route_is_the_peer_source_address():
-    with socket.create_server(("127.0.0.1", 0)) as sock:
-        listener = daemon.Listener(sock, "wireguard")
-        route = daemon.route_of(listener, ("10.77.2.10", 40000))
-    assert route == channel.Route("wireguard", "10.77.2.10")
+def test_watcher_without_its_sockets_names_the_unit_that_holds_them(monkeypatch):
+    monkeypatch.delenv("LISTEN_FDS", raising=False)
+    with pytest.raises(LuksUnlockError, match=r"luks-unlock-watcher\.socket"):
+        daemon.listeners()

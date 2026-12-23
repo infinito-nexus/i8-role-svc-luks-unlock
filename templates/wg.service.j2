@@ -6,9 +6,12 @@ After=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+Restart=on-failure
+RestartSec=10
 {% if wg_credential | length > 0 %}
 LoadCredentialEncrypted=private.key:{{ wg_credential }}
 {% endif %}
+ExecStartPre=/usr/sbin/nft -f {{ LUKS_UNLOCK_NFT_FILE }}
 ExecStart={{ LUKS_UNLOCK_WG_UP }} {{ LUKS_UNLOCK_WG_INTERFACE }} {{ wg_address }} {{ wg_listen_port }} {{ wg_key }} {{ LUKS_UNLOCK_WG_PEERS }}
 ExecStop=/usr/sbin/ip link delete {{ LUKS_UNLOCK_WG_INTERFACE }}
 

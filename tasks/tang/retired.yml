@@ -1,0 +1,17 @@
+---
+- name: "🛑 Stop the socket that the tang package opens on every address"
+  ansible.builtin.systemd_service:
+    name: tangd.socket
+    state: stopped
+    enabled: false
+
+- name: "🛑 Stop the Tang sockets and onion services of servers that are gone"
+  ansible.builtin.include_tasks: leftovers.yml
+  vars:
+    unit_patterns:
+      - luks-unlock-tang-*.socket
+      - luks-unlock-tor.service
+    active_units: >-
+      {{ LUKS_UNLOCK_ACTIVE_SERVERS
+         | map('regex_replace', '^(.*)$', 'luks-unlock-tang-\1.socket') | list
+         + (['luks-unlock-tor.service'] if LUKS_UNLOCK_TOR_SERVERS else []) }}

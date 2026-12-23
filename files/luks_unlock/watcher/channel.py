@@ -38,7 +38,7 @@ def _routes(settings: Settings) -> list[tuple[str, str, str, str]]:
                 ("wireguard", server.transport_address, TRANSPORT, server.name)
             )
         else:
-            found.append(("tor", server.watcher_port, WATCHER, server.name))
+            found.append(("tor", server.name, WATCHER, server.name))
     found.extend(
         ("wireguard", probe.tunnel_address, PROBE, probe.name)
         for probe in settings.probes.values()

@@ -55,14 +55,23 @@ def counters(settings: Settings, data: dict, server: Server, now: float) -> dict
     }
 
 
+def _covered(data: dict, server: str, path: str, now: float) -> bool:
+    if server not in data["windows"]:
+        return False
+    current = window.from_dict(data["windows"][server])
+    used = path == decision.DIRECT and current.first_served_at is not None
+    return window.is_open(current, now) and not used
+
+
 def open_window(
     data: dict, server: Server, verdict: decision.Decision, now: float
 ) -> Outcome:
-    if verdict.path is not None and server.name in data["windows"]:
+    if verdict.path is not None and _covered(data, server.name, verdict.path, now):
         return outcome([])
     result = outcome([Alarm(server.name, verdict.reason, now)] if verdict.alarm else [])
     if verdict.path is None:
         return result
+    _close(data, server.name, result)
     window_seconds, grace_seconds = history.timing(
         _history(data, server.name),
         server.window_minutes * 60,
@@ -116,6 +125,8 @@ def on_presence(
     observed = report["servers"]
     for server in settings.servers.values():
         if server.site != report["probe"]:
+            continue
+        if server.lan_address not in observed and server.lost:
             continue
         if server.lan_address not in observed:
             reason = (
@@ -177,8 +188,12 @@ def on_served(data: dict, server: str, now: float) -> Outcome:
     return result
 
 
-def on_refused(server: str, now: float) -> Outcome:
-    return outcome([Alarm(server, "recovery request on a closed path refused", now)])
+def on_refused(server: str, source: str | None, now: float) -> Outcome:
+    reason = (
+        f"recovery request from {source} on a closed path refused; "
+        "further ones to that port raise no alarm for an hour"
+    )
+    return outcome([Alarm(server, reason, now)])
 
 
 def open_windows(settings: Settings, data: dict, now: float) -> set[str]:

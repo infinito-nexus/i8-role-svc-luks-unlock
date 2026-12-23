@@ -4,6 +4,11 @@ import re
 from luks_unlock.errors import LuksUnlockError
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
+HOST_KEY = re.compile(
+    r"(?<!\S)(?P<type>ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))\s+"
+    r"(?P<blob>AAAA[A-Za-z0-9+/]+=*)(?!\S)"
+)
+PORT_MAX = 65535
 MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 
 
@@ -26,11 +31,32 @@ def integer(data: dict, key: str, where: str) -> int:
     return value
 
 
-def text(data: dict, key: str, where: str) -> str:
+def port(data: dict, key: str, where: str) -> int:
+    value = integer(data, key, where)
+    if value > PORT_MAX:
+        raise LuksUnlockError(f"Key {where}.{key} must be a port up to {PORT_MAX}.")
+    return value
+
+
+def sequence(data: dict, key: str, where: str) -> list:
     value = require(data, key, where)
-    if not isinstance(value, str) or not value.strip():
-        raise LuksUnlockError(f"Key {where}.{key} must be a non-empty string.")
+    if not isinstance(value, list):
+        raise LuksUnlockError(f"Key {where}.{key} must be a list.")
+    return value
+
+
+def string(data: dict, key: str, where: str) -> str:
+    value = require(data, key, where)
+    if not isinstance(value, str):
+        raise LuksUnlockError(f"Key {where}.{key} must be a string.")
     return value.strip()
+
+
+def text(data: dict, key: str, where: str) -> str:
+    value = string(data, key, where)
+    if not value:
+        raise LuksUnlockError(f"Key {where}.{key} must be a non-empty string.")
+    return value
 
 
 def flag(data: dict, key: str, where: str) -> bool:
@@ -62,6 +88,16 @@ def mac(data: dict, key: str, where: str) -> str:
     if not MAC.fullmatch(value):
         raise LuksUnlockError(f"Key {where}.{key} must be a MAC address.")
     return value
+
+
+def host_key(data: dict, key: str, where: str) -> str:
+    found = HOST_KEY.search(text(data, key, where))
+    if found is None:
+        raise LuksUnlockError(
+            f"Key {where}.{key} must hold a public host key such as "
+            "'ssh-ed25519 AAAA...', no path and no fingerprint."
+        )
+    return " ".join(found.group("type", "blob"))
 
 
 def name(value: str, where: str) -> str:
