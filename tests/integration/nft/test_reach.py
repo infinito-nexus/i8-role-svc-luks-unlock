@@ -1,4 +1,5 @@
 import json
+import sys
 from collections import ChainMap
 from pathlib import Path
 
@@ -19,6 +20,16 @@ from tests.integration.nft.lab import (
 TRANSPORT, WATCHER, PROBE = "10.77.1.10", "10.77.2.10", "10.77.3.1"
 ALPHA, BETA, CHANNEL, SSH = 7501, 7502, 7400, 22
 LOCAL = "127.0.0.1"
+MOVED = 7503
+ASK_FROM_THE_PORT_OF_BETA = f"""
+import socket, sys
+
+source, target, port = sys.argv[1:]
+asking = socket.socket()
+asking.bind((source, {MOVED}))
+asking.setblocking(False)
+asking.connect_ex((target, int(port)))
+"""
 
 
 def ports_of(lab, source):
@@ -43,6 +54,14 @@ def packets(lab, statement):
     ]
     counted = [rule for rule in rules if statement in rule and "counter" in rule]
     return sum(rule["counter"]["packets"] for rule in counted)
+
+
+def move_beta(lab, raw, role, rules):
+    raw["servers"]["beta"]["tang_port"] = MOVED
+    rules.write_text(
+        role.render("tang/nftables.conf.j2", ruleset=role.evaluate(RULESET))
+    )
+    lab.run(["nft", "--file", str(rules)], b"")
 
 
 def test_without_a_window_nobody_reaches_a_tang_port(lab):
@@ -72,11 +91,7 @@ def test_only_the_tunnel_reaches_the_watcher(lab):
 
 def test_peers_and_ports_of_an_older_inventory_are_shut(lab, raw, role, rules):
     del raw["servers"]["alpha"]
-    raw["servers"]["beta"]["tang_port"] = 7503
-    rules.write_text(
-        role.render("tang/nftables.conf.j2", ruleset=role.evaluate(RULESET))
-    )
-    lab.run(["nft", "--file", str(rules)], b"")
+    move_beta(lab, raw, role, rules)
     assert ports_of(lab, TRANSPORT) <= {CHANNEL}
     assert ports_of(lab, WATCHER) <= {CHANNEL}
     assert not lab.reaches(TRANSPORT, KEY_HOST_INSIDE, SSH)
@@ -123,6 +138,15 @@ def test_a_refused_relay_leaves_the_alarm_to_the_onion(lab):
     assert not lab.reaches(PROBE, TANG, BETA)
     assert not lab.connects(KEY_HOST, TOR_USER, TANG, TANG, BETA)
     assert packets(lab, "log") == 2
+
+
+@pytest.mark.parametrize("way", [(LOCAL, LOCAL, SSH), (TANG, PROBE, ALPHA)])
+def test_an_answer_to_a_local_account_uses_up_no_alarm(lab, raw, role, rules, way):
+    move_beta(lab, raw, role, rules)
+    script = [sys.executable, "-c", ASK_FROM_THE_PORT_OF_BETA]
+    lab.run([*script, *map(str, way)], b"")
+    assert packets(lab, "drop")
+    assert packets(lab, "log") == 0
 
 
 @pytest.mark.skipif(not Path("/proc/net/if_inet6").exists(), reason="no IPv6")

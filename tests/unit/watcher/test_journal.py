@@ -161,6 +161,8 @@ def test_grace_starts_when_tang_answered_not_when_the_watcher_reads_it(ctx, runn
         raw_line(SERVED, "stdout", _SYSTEMD_UNIT="sshd.service"),
         raw_line(SERVED.replace("200", "404"), "stdout", _SYSTEMD_UNIT=UNIT),
         raw_line("10.77.3.1 GET /adv => 200 (x)", "stdout", _SYSTEMD_UNIT=UNIT),
+        raw_line("GET //adv/abc => 200 (x)", "stdout", _SYSTEMD_UNIT=UNIT),
+        raw_line("10.77.3.1 GET /version => 200 (x)", "stdout", _SYSTEMD_UNIT=UNIT),
     ],
 )
 def test_other_lines_change_nothing(ctx, runner, line):
@@ -168,9 +170,11 @@ def test_other_lines_change_nothing(ctx, runner, line):
     assert runner.calls == []
 
 
-@pytest.mark.parametrize("path", ["/rec/", "//rec//", "/rec-kem/"])
-def test_every_way_to_ask_tang_for_a_key_counts_as_served(path):
-    line = entry(SERVED.replace("/rec/", path), "stdout", _SYSTEMD_UNIT=UNIT)
+@pytest.mark.parametrize(
+    "way", ["POST /rec/", "POST //rec//", "POST /rec-kem/", "(null) /rec/"]
+)
+def test_every_way_to_ask_tang_for_a_key_counts_as_served(way):
+    line = entry(SERVED.replace("POST /rec/", way), "stdout", _SYSTEMD_UNIT=UNIT)
     event = journal.Event(journal.SERVED_EVENT, "alpha", None, AT)
     assert journal.classify(line) == event
 

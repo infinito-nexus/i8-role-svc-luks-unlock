@@ -1,4 +1,4 @@
-{% set alarm = "limit rate 1/hour burst 1 packets counter log prefix" %}
+{% set alarm = "tcp flags & (syn | ack) == syn limit rate 1/hour burst 1 packets counter log prefix" %}
 table inet luks_unlock
 delete table inet luks_unlock
 
@@ -37,7 +37,7 @@ table inet luks_unlock {
         type filter hook output priority filter - 10; policy accept;
 {% for server in ruleset.servers if server.onion %}
         oifname "lo" tcp dport {{ server.tang_port }} meta skuid "{{ LUKS_UNLOCK_TOR_USER }}" accept
-        oifname "lo" tcp dport {{ server.tang_port }} tcp flags & (syn | ack) == syn {{ alarm }} "{{ server.log_prefix }}"
+        oifname "lo" tcp dport {{ server.tang_port }} {{ alarm }} "{{ server.log_prefix }}"
         oifname "lo" tcp dport {{ server.tang_port }} tcp flags & (syn | ack) == syn counter drop
 {% endfor %}
     }

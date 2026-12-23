@@ -4,7 +4,9 @@ import shutil
 import time
 from pathlib import Path
 
+from luks_unlock.deploy import keygen
 from luks_unlock.policy import window
+from luks_unlock.runner import run
 from luks_unlock.watcher import state
 
 from tests.integration.render import REPO
@@ -12,6 +14,7 @@ from tests.integration.units import examples
 
 HERE = Path(__file__).parent
 CREDENTIAL = re.compile(r"^LoadCredentialEncrypted=.*\n", re.MULTILINE)
+RUN_LIMIT = re.compile(r"\bRuntimeMaxSec=\d+")
 
 
 def key_host(raw, lab):
@@ -35,22 +38,40 @@ def key_host(raw, lab):
     return {name: CREDENTIAL.sub("", text) for name, text in files.items()}
 
 
+def open_alpha(lab):
+    opened = window.Window("alpha", "direct", time.time(), 600, 300, None)
+    with state.locked(lab / "state" / "state.json") as data:
+        data["windows"]["alpha"] = window.to_dict(opened)
+
+
+def tang_keys(lab):
+    for algorithm in keygen.TANG_ALGORITHMS:
+        wanted = json.dumps({"alg": algorithm})
+        jwk = run(["jose", "jwk", "gen", "-i", wanted], b"")
+        (lab / f"{algorithm}.jwk").write_bytes(jwk)
+        yield f"LoadCredential={algorithm}.jwk:/lab/{algorithm}.jwk\n"
+
+
 def test_a_key_host_keeps_its_channel_without_the_watcher_and_without_a_firewall(
     boot, raw, tmp_path
 ):
     files = key_host(raw, tmp_path)
-    opened = window.Window("alpha", "direct", time.time(), 600, 300, None)
-    with state.locked(tmp_path / "state" / "state.json") as data:
-        data["windows"]["alpha"] = window.to_dict(opened)
+    open_alpha(tmp_path)
     reloaded = ["held", "10.77.1.10 . 7501"]
     rest = ["listening"] * 4 + ["nobody", "table inet luks_unlock"]
     assert boot(files, "key_host.sh") == ["active"] * 6 + reloaded + rest
 
 
-def test_watcher_handles_once_what_tang_answered_while_it_was_away(boot, raw, tmp_path):
+def test_every_answer_of_tang_is_handled_once_and_a_silent_connection_ends(
+    boot, needs, raw, tmp_path
+):
+    needs("curl", "jose")
     files = key_host(raw, tmp_path)
-    wanted = {name: text for name, text in files.items() if "-tang-" not in name}
-    assert boot(wanted, "away.sh") == ["1", "2"]
+    open_alpha(tmp_path)
+    tang = "luks-unlock-tang-alpha@.service"
+    files[tang] = RUN_LIMIT.sub("RuntimeMaxSec=5", files[tang])
+    files[tang] += "".join(tang_keys(tmp_path))
+    assert boot(files, "tang.sh") == ["1", "2", "curl 52"]
 
 
 def test_watcher_that_ends_at_every_start_raises_an_alarm(boot, raw, tmp_path):

@@ -20,8 +20,9 @@ TANG = ["_TRANSPORT=stdout", "SYSLOG_IDENTIFIER=tangd"]
 MATCH = ["_TRANSPORT=kernel", "+", *TANG]
 PLACE = Path("/run/luks-unlock-journal.cursor")
 TANG_UNIT = re.compile(r"luks-unlock-tang-(?P<server>[a-z0-9-]+)@[^ ]*\.service")
-# Exception: Tang answers /rec/, //rec// and /rec-kem/ with a key, and no other POST.
-SERVED = re.compile(r"\bPOST /\S* => 200\b")
+# Exception: Tang takes the method DESCRIBE for a POST and logs it as (null), and it
+# answers /rec/, //rec// and /rec-kem/ with a key. Only these two answers hold none.
+SERVED = re.compile(r"(?!(\S+ )?GET /+(adv|version)\b).* => 200\b")
 REFUSED = re.compile(
     r"\bluks-unlock-refused-(?P<server>[a-z0-9-]+): .*?\bSRC=(?P<source>\S+)"
 )
@@ -61,7 +62,7 @@ def classify(entry: dict) -> Event | None:
     found = TANG_UNIT.fullmatch(entry["_SYSTEMD_UNIT"])
     # Exception: journalctl prints no message over 4096 bytes, and Tang answers paths of
     # that length. --all would print it, but also a line of any size from any account.
-    if not found or (isinstance(message, str) and not SERVED.search(message)):
+    if not found or (isinstance(message, str) and not SERVED.match(message)):
         return None
     return Event(SERVED_EVENT, found.group("server"), None, at)
 
