@@ -1,5 +1,5 @@
 ---
-- name: "📄 Render the watcher, tick service and timer units"
+- name: "📄 Render the tick service and timer units"
   ansible.builtin.template:
     src: "tang/{{ unit }}.j2"
     dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-' ~ unit] | path_join }}"
@@ -7,7 +7,6 @@
     group: root
     mode: "0644"
   loop:
-    - watcher.service
     - tick.service
     - tick.timer
   loop_control:

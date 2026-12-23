@@ -8,3 +8,4 @@ for _ in $(seq 60); do
     sleep 1
 done
 echo "$state"
+nft list tables

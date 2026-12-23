@@ -2,6 +2,7 @@ import json
 import selectors
 import socket
 import time
+from collections import Counter
 from contextlib import suppress
 from dataclasses import dataclass
 
@@ -43,16 +44,27 @@ def receive(conn: socket.socket, pending: Pending) -> bytes | None:
     return line + newline
 
 
-def pending(selector: selectors.BaseSelector) -> int:
-    return sum(isinstance(key.data, Pending) for key in selector.get_map().values())
+def held(selector: selectors.BaseSelector) -> list[selectors.SelectorKey]:
+    keys = selector.get_map().values()
+    return [key for key in keys if isinstance(key.data, Pending)]
 
 
 def expired(selector: selectors.BaseSelector, now: float) -> list:
     return [
-        (key.fileobj, key.data)
-        for key in list(selector.get_map().values())
-        if isinstance(key.data, Pending) and key.data.deadline <= now
+        (key.fileobj, key.data) for key in held(selector) if key.data.deadline <= now
     ]
+
+
+def evict(selector: selectors.BaseSelector) -> bool:
+    keys = held(selector)
+    [(route, places)] = Counter(key.data.route for key in keys).most_common(1)
+    if places == 1:
+        return False
+    crowd = [key for key in keys if key.data.route == route]
+    oldest = min(crowd, key=lambda key: key.data.deadline)
+    selector.unregister(oldest.fileobj)
+    oldest.fileobj.close()
+    return True
 
 
 def answer(

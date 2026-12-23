@@ -8,8 +8,7 @@ from luks_unlock.errors import LuksUnlockError
 from luks_unlock.watcher import protocol
 
 
-def serve_once(answer, handshake):
-    listener = socket.create_server(("127.0.0.1", 0))
+def serve_once(listener, answer, handshake):
     received = []
 
     def run():
@@ -22,7 +21,7 @@ def serve_once(answer, handshake):
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
-    return listener.getsockname()[1], received, thread
+    return received, thread
 
 
 def plain(conn, received):
@@ -39,26 +38,39 @@ def socks(conn, received):
     conn.sendall(b"\x05\x00\x00\x01" + bytes(6))
 
 
-def test_wireguard_send_delivers_one_json_line(tmp_path):
-    port, received, thread = serve_once(b'{"ok": true}\n', plain)
-    target = protocol.Target("wireguard", "127.0.0.1", port, None)
+@pytest.fixture
+def watcher():
+    listener = socket.create_server(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    return listener, protocol.Target("wireguard", "127.0.0.1", port, None)
+
+
+def test_wireguard_send_delivers_one_json_line(watcher):
+    listener, target = watcher
+    received, thread = serve_once(listener, b'{"ok": true}\n', plain)
     protocol.send(target, "confirm", {"sha256": "a" * 64})
     thread.join(5)
     assert protocol.decode(received[0]) == ("confirm", {"sha256": "a" * 64})
 
 
-def test_tor_send_goes_through_socks_with_the_onion_name():
-    port, received, thread = serve_once(b'{"ok": true}\n', socks)
-    target = protocol.Target("tor", "watcher.onion", 7400, port)
+def test_tor_send_goes_through_the_socket_file_with_the_onion_name(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind("socks")
+    listener.listen()
+    received, thread = serve_once(listener, b'{"ok": true}\n', socks)
+    target = protocol.Target("tor", "watcher.onion", 7400, "socks")
     protocol.send(target, "tamper", {"source": "boot", "paths": []})
     thread.join(5)
     assert received[0] == ("watcher.onion", 7400)
     assert protocol.decode(received[1])[0] == "tamper"
 
 
-def test_refusal_from_the_watcher_fails_the_sender():
-    port, _, thread = serve_once(b'{"ok": false, "error": "no"}\n', plain)
-    target = protocol.Target("wireguard", "127.0.0.1", port, None)
+def test_refusal_from_the_watcher_fails_the_sender(watcher):
+    listener, target = watcher
+    _, thread = serve_once(listener, b'{"ok": false, "error": "no"}\n', plain)
     with pytest.raises(LuksUnlockError, match="refused"):
         protocol.send(target, "reboot", {})
     thread.join(5)
@@ -67,5 +79,5 @@ def test_refusal_from_the_watcher_fails_the_sender():
 def test_target_file_missing_key_names_it(tmp_path):
     path = tmp_path / "target.json"
     path.write_text(json.dumps({"transport": "tor", "host": "x.onion", "port": 7400}))
-    with pytest.raises(LuksUnlockError, match="socks_port"):
+    with pytest.raises(LuksUnlockError, match="socks"):
         protocol.load_target(path)

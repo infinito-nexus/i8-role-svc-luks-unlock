@@ -13,6 +13,12 @@ def test_probe_reaches_only_its_site_ports_and_the_watcher(settings):
     assert probe == {"address": "10.77.3.1", "ports": [7400, 7501, 7502]}
 
 
+def test_only_the_tang_port_behind_an_onion_is_kept_for_tor(settings):
+    servers = firewall.rules(settings)["servers"]
+    kept = {entry["tang_port"]: entry["onion"] for entry in servers}
+    assert kept == {7501: False, 7502: True}
+
+
 def test_relay_window_opens_only_the_probe_tunnel_path(settings):
     assert firewall.element(settings, "alpha", "relay") == "{ 10.77.3.1 . 7501 }"
 

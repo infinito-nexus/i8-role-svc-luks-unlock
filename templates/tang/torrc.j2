@@ -5,5 +5,5 @@ SocksPort 0
 HiddenServiceDir {{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ name ~ '-tang'] | path_join }}
 HiddenServicePort {{ server.tang_port }} {{ luks_unlock_settings.tang.address }}:{{ server.tang_port }}
 HiddenServiceDir {{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ name ~ '-watcher'] | path_join }}
-HiddenServicePort {{ luks_unlock_settings.tang.watcher_port }} 127.0.0.1:{{ server.watcher_port }}
+HiddenServicePort {{ luks_unlock_settings.tang.watcher_port }} unix:{{ [LUKS_UNLOCK_CHANNEL_DIR, name] | path_join }}
 {% endfor %}

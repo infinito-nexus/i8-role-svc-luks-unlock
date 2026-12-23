@@ -1,42 +1,86 @@
+import os
 import re
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
-FOLLOW_ARGV = [
+from luks_unlock import storage
+
+FOLLOW = [
     "journalctl",
+    "--boot",
     "--follow",
-    "--lines=0",
+    "--no-tail",
     "--output=json",
-    "_TRANSPORT=kernel",
-    "+",
-    "SYSLOG_IDENTIFIER=tangd",
+    "--output-fields=MESSAGE,_SYSTEMD_UNIT,_TRANSPORT",
 ]
+# Exception: any account can write an entry of many megabytes under the name tangd, but
+# not over stdout, where one line ends after 48 KiB.
+TANG = ["_TRANSPORT=stdout", "SYSLOG_IDENTIFIER=tangd"]
+MATCH = ["_TRANSPORT=kernel", "+", *TANG]
+PLACE = Path("/run/luks-unlock-journal.cursor")
 TANG_UNIT = re.compile(r"luks-unlock-tang-(?P<server>[a-z0-9-]+)@[^ ]*\.service")
-SERVED = re.compile(r"\bPOST /rec/\S+ => 200\b")
-REFUSED = re.compile(r"\bluks-unlock-refused-(?P<server>[a-z0-9-]+): ")
+# Exception: Tang answers /rec/, //rec// and /rec-kem/ with a key, and no other POST.
+SERVED = re.compile(r"\bPOST /\S* => 200\b")
+REFUSED = re.compile(
+    r"\bluks-unlock-refused-(?P<server>[a-z0-9-]+): .*?\bSRC=(?P<source>\S+)"
+)
 SERVED_EVENT = "served"
 REFUSED_EVENT = "refused"
+CHUNK_BYTES = 4096
 
 
 @dataclass(frozen=True)
 class Event:
     kind: str
     server: str
+    source: str | None
+    at: float
 
 
-def classify(unit: str, message: str) -> Event | None:
-    refused = REFUSED.search(message)
-    if refused is not None:
-        return Event(REFUSED_EVENT, refused.group("server"))
-    tang = TANG_UNIT.fullmatch(unit)
-    if tang is not None and SERVED.search(message):
-        return Event(SERVED_EVENT, tang.group("server"))
-    return None
+@dataclass
+class Follower:
+    process: subprocess.Popen
+    rest: bytes
+
+    def lines(self) -> list[bytes]:
+        found = self.rest + os.read(self.process.stdout.fileno(), CHUNK_BYTES)
+        *ended, self.rest = found.split(b"\n")
+        return ended
+
+
+def classify(entry: dict) -> Event | None:
+    message = entry["MESSAGE"]
+    at = int(entry["__REALTIME_TIMESTAMP"]) / 1_000_000
+    if entry["_TRANSPORT"] == "kernel":
+        found = REFUSED.search(str(message))
+        names = found.group("server", "source") if found else ()
+        return Event(REFUSED_EVENT, *names, at) if names else None
+    if "_SYSTEMD_UNIT" not in entry:
+        return None
+    found = TANG_UNIT.fullmatch(entry["_SYSTEMD_UNIT"])
+    # Exception: journalctl prints no message over 4096 bytes, and Tang answers paths of
+    # that length. --all would print it, but also a line of any size from any account.
+    if not found or (isinstance(message, str) and not SERVED.search(message)):
+        return None
+    return Event(SERVED_EVENT, found.group("server"), None, at)
 
 
 def log_prefix(server: str) -> str:
     return f"luks-unlock-refused-{server}: "
 
 
-def follow() -> subprocess.Popen:
-    return subprocess.Popen(FOLLOW_ARGV, stdout=subprocess.PIPE, bufsize=0)
+def follow() -> Follower:
+    # Exception: once the journal has dropped the remembered line, --after-cursor skips
+    # the next one too, so start at the remembered line and leave it out by its cursor.
+    start = [f"--cursor={PLACE.read_text()}"] if PLACE.exists() else []
+    argv = [*FOLLOW, *start, *MATCH]
+    return Follower(subprocess.Popen(argv, stdout=subprocess.PIPE), b"")
+
+
+def handled(entry: dict) -> bool:
+    return PLACE.exists() and PLACE.read_text() == entry["__CURSOR"]
+
+
+def remember(entry: dict) -> None:
+    storage.save(PLACE, entry["__CURSOR"].encode(), storage.PRIVATE)

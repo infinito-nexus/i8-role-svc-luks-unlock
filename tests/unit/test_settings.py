@@ -23,7 +23,6 @@ from luks_unlock.errors import LuksUnlockError
             ("servers", "alpha", "wireguard", "watcher_address"),
             "services.luks-unlock.servers.alpha.wireguard.watcher_address",
         ),
-        (("servers", "beta", "tor"), "services.luks-unlock.servers.beta.tor"),
         (("probes", "home", "endpoint"), "services.luks-unlock.probes.home.endpoint"),
         (
             ("probes", "home", "watcher_public_key"),
@@ -57,9 +56,29 @@ def test_site_must_name_a_probe(raw):
         settings_module.parse(raw)
 
 
-def test_shared_tang_port_is_refused(raw):
-    raw["servers"]["beta"]["tang_port"] = 7501
-    with pytest.raises(LuksUnlockError, match="7501"):
+@pytest.mark.parametrize("port", [7400, 7501])
+def test_tang_port_that_is_already_taken_is_refused(raw, port):
+    raw["servers"]["beta"]["tang_port"] = port
+    with pytest.raises(LuksUnlockError, match=f"beta and .* share port {port}"):
+        settings_module.parse(raw)
+
+
+def test_watcher_with_one_place_for_every_sender_is_refused(raw):
+    raw["tang"]["watcher_max_pending"] = 1
+    with pytest.raises(LuksUnlockError, match="watcher_max_pending"):
+        settings_module.parse(raw)
+
+
+@pytest.mark.parametrize("name", ["alpha", "home"])
+def test_key_host_that_is_also_a_server_or_a_probe_is_refused(raw, name):
+    raw["tang"]["host"] = name
+    with pytest.raises(LuksUnlockError, match=f"{name} is listed twice"):
+        settings_module.parse(raw)
+
+
+def test_server_that_is_also_a_probe_is_refused(raw):
+    raw["servers"]["home"] = raw["servers"].pop("alpha")
+    with pytest.raises(LuksUnlockError, match="home is listed twice"):
         settings_module.parse(raw)
 
 
@@ -105,4 +124,3 @@ def test_alarm_target_must_leave_room_for_the_alarm(raw):
 
 def test_complete_inventory_parses(settings):
     assert settings.servers["alpha"].mac == "aa:bb:cc:dd:ee:01"
-    assert settings.servers["beta"].watcher_port == 7402

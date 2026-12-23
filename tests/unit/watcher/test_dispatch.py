@@ -55,7 +55,7 @@ def confirm(ctx, payload):
         for letter in "ab":
             events.on_export(data, "beta", history.Entry(letter * 64, 60))
     line = protocol.encode("confirm", {"source": "boot", **payload})
-    return dispatch.handle(ctx, channel.Route("tor", "7402"), line, NOW)
+    return dispatch.handle(ctx, channel.Route("tor", "beta"), line, NOW)
 
 
 def exported(ctx):
@@ -83,7 +83,7 @@ def test_confirm_with_a_null_digest_is_refused_with_an_alarm(ctx):
 
 
 def test_confirm_without_digest_is_refused_and_names_the_key(ctx):
-    route = channel.Route("tor", "7402")
+    route = channel.Route("tor", "beta")
     payload = {"source": "boot", "transport_config_sha256": None}
     reply, result = dispatch.handle(
         ctx, route, protocol.encode("confirm", payload), NOW

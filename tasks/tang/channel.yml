@@ -1,0 +1,20 @@
+---
+- name: "📄 Render the watcher and the socket unit that holds its channel"
+  ansible.builtin.template:
+    src: "tang/{{ unit }}.j2"
+    dest: "{{ [LUKS_UNLOCK_SYSTEMD_DIR, 'luks-unlock-' ~ unit] | path_join }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - watcher.service
+    - watcher.socket
+  loop_control:
+    loop_var: unit
+
+- name: "🚿 Hold the channel of the watcher"
+  ansible.builtin.include_tasks: unit.yml
+  vars:
+    unit_name: luks-unlock-watcher.socket
+    unit_inputs:
+      - "{{ [LUKS_UNLOCK_SYSTEMD_DIR, unit_name] | path_join }}"

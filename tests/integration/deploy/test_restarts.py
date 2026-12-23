@@ -16,7 +16,8 @@ def firewall(deploy):
 
 
 def services(deploy):
-    return deploy.run("tang", "tang/services.yml")
+    held = deploy.run("tang", "tang/channel.yml")
+    return held | deploy.run("tang", "tang/services.yml")
 
 
 @pytest.fixture
@@ -31,15 +32,15 @@ def test_second_deploy_leaves_firewall_and_watcher_alone(deploy):
     deploy.write("systemd/luks-unlock-wg.service")
     deploy.write("etc/settings.json", "old")
     deploy.write("lib/luks_unlock/cli.py", "old")
-    watching = {"restart luks-unlock-watcher.service", "restart luks-unlock-tick.timer"}
-    assert firewall(deploy) == {"restart luks-unlock-firewall.service"}
-    assert services(deploy) == watching
+    watching = {"watcher.socket", "watcher.service", "tick.timer"}
+    assert firewall(deploy) == {"reload luks-unlock-firewall.service"}
+    assert services(deploy) == {f"restart luks-unlock-{unit}" for unit in watching}
     deploy.write("lib/luks_unlock/__pycache__/cli.cpython-313.pyc")
     assert firewall(deploy) | services(deploy) == set()
     deploy.write("lib/luks_unlock/cli.py", "new")
     assert services(deploy) == {"restart luks-unlock-watcher.service"}
     deploy.raw["servers"]["beta"]["tang_port"] = 7503
-    assert firewall(deploy) == {"restart luks-unlock-firewall.service"}
+    assert firewall(deploy) == {"reload luks-unlock-firewall.service"}
 
 
 def test_second_deploy_keeps_the_tunnels_up(tunnel):

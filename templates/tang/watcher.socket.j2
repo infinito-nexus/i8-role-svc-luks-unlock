@@ -1,0 +1,17 @@
+[Unit]
+Description=Watcher channel of LUKS unlock: the tunnel port and one socket file per onion
+After=luks-unlock-firewall.service
+Requires=luks-unlock-firewall.service
+OnFailure={{ luks_unlock_settings.alarm_target }}%n.service
+
+[Socket]
+ListenStream={{ luks_unlock_settings.tang.address }}:{{ luks_unlock_settings.tang.watcher_port }}
+{% for server in luks_unlock_settings.servers.values() if server.transport == 'tor' %}
+ListenStream={{ [LUKS_UNLOCK_CHANNEL_DIR, server.name] | path_join }}
+{% endfor %}
+SocketUser={{ LUKS_UNLOCK_TOR_USER }}
+SocketMode=0600
+FreeBind=yes
+
+[Install]
+WantedBy=sockets.target

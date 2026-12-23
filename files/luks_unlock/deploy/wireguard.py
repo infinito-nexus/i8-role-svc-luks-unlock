@@ -1,7 +1,8 @@
 from pathlib import Path
 
+from luks_unlock.deploy import keygen
 from luks_unlock.errors import LuksUnlockError
-from luks_unlock.settings import Settings
+from luks_unlock.settings import ROOT, Probe, Settings
 
 INTERFACE = "wg-luks"
 KEEPALIVE = 25
@@ -20,6 +21,18 @@ def _read(path: Path, server: str) -> str:
     return path.read_text(encoding="utf-8").strip()
 
 
+def _probe_key(probe: Probe) -> str:
+    # Exception: one malformed key makes wg refuse the whole file, after wg-up.sh has
+    # taken the old tunnel down. The probe's own deploy names the key, so it has to run
+    # with a placeholder first: settings.parse cannot refuse one.
+    if not keygen.PUBLIC_FORMS["wireguard"].fullmatch(probe.watcher_public_key):
+        raise LuksUnlockError(
+            f"Inventory key {ROOT}.probes.{probe.name}.watcher_public_key is no "
+            "WireGuard public key. Deploy that probe first: it names its key."
+        )
+    return probe.watcher_public_key
+
+
 def host_peers(settings: Settings, public: Path, lost: set[str]) -> str:
     blocks = []
     for name in sorted(set(settings.servers) - lost):
@@ -34,7 +47,7 @@ def host_peers(settings: Settings, public: Path, lost: set[str]) -> str:
             _peer(_read(peers / "watcher.pub", name), str(server.watcher_address))
         )
     probes = sorted(settings.probes.values(), key=lambda entry: entry.name)
-    blocks.extend(_peer(p.watcher_public_key, p.tunnel_address) for p in probes)
+    blocks.extend(_peer(_probe_key(p), p.tunnel_address) for p in probes)
     return "\n".join(blocks)
 
 

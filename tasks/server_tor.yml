@@ -22,10 +22,17 @@
     loop_var: directory
 
 - name: "📥 Read the address of this server's watcher onion"
-  ansible.builtin.slurp:
-    src: "{{ [LUKS_UNLOCK_TOR_DIR, 'luks-unlock-' ~ inventory_hostname ~ '-watcher', 'hostname'] | path_join }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ LUKS_UNLOCK_CLI }}"
+      - watcher-onion
+      - --onions
+      - "{{ LUKS_UNLOCK_TOR_DIR }}"
+      - --server
+      - "{{ inventory_hostname }}"
   delegate_to: "{{ LUKS_UNLOCK_TANG_HOST }}"
   register: luks_unlock_watcher_onion
+  changed_when: false
 
 - name: "🔐 Authorize this server's watcher key for its watcher onion"
   ansible.builtin.command:
@@ -35,7 +42,7 @@
       - --dir
       - "{{ LUKS_UNLOCK_WATCHER_KEY_DIR }}"
       - --onion
-      - "{{ luks_unlock_watcher_onion.content | b64decode | trim }}"
+      - "{{ luks_unlock_watcher_onion.stdout }}"
       - --out
       - "{{ [LUKS_UNLOCK_TOR_AUTH_DIR, 'watcher.auth_private'] | path_join }}"
   changed_when: true
@@ -85,6 +92,5 @@
   vars:
     luks_unlock_target:
       transport: tor
-      host: "{{ luks_unlock_watcher_onion.content | b64decode | trim }}"
+      host: "{{ luks_unlock_watcher_onion.stdout }}"
       port: "{{ luks_unlock_settings.tang.watcher_port }}"
-      socks_port: "{{ LUKS_UNLOCK_TOR_SOCKS_PORT }}"

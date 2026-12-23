@@ -12,8 +12,7 @@ def ensure(directory: Path, transport: str, runner: keygen.Runner) -> str:
     private, public = directory / private_name, directory / public_name
     if not private.exists():
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        pair = keygen.wireguard_pair if transport == "wireguard" else keygen.x25519_pair
-        secret, published = pair(runner)
+        secret, published = keygen.PAIRS[transport](runner)
         storage.save(public, published.encode() + b"\n", storage.PUBLIC)
         storage.save(private, secret.strip() + b"\n", storage.PRIVATE)
     return public.read_text(encoding="utf-8").strip()

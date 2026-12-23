@@ -18,7 +18,10 @@
 - name: "🚿 Start {{ unit_name }}, again when one of them differs"
   ansible.builtin.systemd_service:
     name: "{{ unit_name }}"
-    state: "{{ 'restarted' if luks_unlock_unit_noted is changed else 'started' }}"
+    state: >-
+      {{ 'started' if luks_unlock_unit_noted is not changed
+         else 'reloaded' if unit_name == LUKS_UNLOCK_RELOADED_UNIT
+         else 'restarted' }}
     enabled: true
     daemon_reload: true
 

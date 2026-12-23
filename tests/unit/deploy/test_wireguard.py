@@ -1,4 +1,5 @@
 import pytest
+from luks_unlock import settings as settings_module
 from luks_unlock.deploy import wireguard
 from luks_unlock.errors import LuksUnlockError
 
@@ -24,13 +25,20 @@ def test_each_peer_is_pinned_to_its_own_address(settings, tmp_path):
     assert peers_of(text) == {
         "TRANSPORT=": "10.77.1.10/32",
         "WATCHER=": "10.77.2.10/32",
-        "probe-public-key": "10.77.3.1/32",
+        settings.probes["home"].watcher_public_key: "10.77.3.1/32",
     }
 
 
 def test_lost_server_loses_its_peers(settings, tmp_path):
     text = wireguard.host_peers(settings, published(tmp_path), {"alpha"})
-    assert peers_of(text) == {"probe-public-key": "10.77.3.1/32"}
+    assert set(peers_of(text).values()) == {"10.77.3.1/32"}
+
+
+@pytest.mark.parametrize("key", ["not known yet", "A" * 43 + "=", "C" * 41 + "A="])
+def test_a_probe_without_a_real_key_leaves_the_tunnel_alone(raw, tmp_path, key):
+    raw["probes"]["home"]["watcher_public_key"] = key
+    with pytest.raises(LuksUnlockError, match=r"probes\.home\.watcher_public_key"):
+        wireguard.host_peers(settings_module.parse(raw), published(tmp_path), set())
 
 
 def test_missing_public_key_names_the_server(settings, tmp_path):

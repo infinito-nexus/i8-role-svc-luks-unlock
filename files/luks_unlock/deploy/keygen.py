@@ -13,6 +13,12 @@ TANG_ALGORITHMS = ("ES512", "ECMR")
 THUMBPRINT = re.compile(r"[A-Za-z0-9_-]{20,}")
 X25519_RAW = 32
 AUTH_PREFIX = "descriptor:x25519:"
+# Exception: Tor loads a key of zeros, but ends when it publishes the onion, and with it
+# the onions of all other servers.
+PUBLIC_FORMS = {
+    "wireguard": re.compile(r"(?!A{43})[A-Za-z0-9+/]{42}[AEIMQUYcgkosw480]="),
+    "tor": re.compile(rf"{AUTH_PREFIX}(?!A{{52}})[A-Z2-7]{{51}}[AQ]"),
+}
 
 
 def encrypt(runner: Runner, key: str, name: str, secret: bytes, target: Path) -> None:
@@ -35,7 +41,8 @@ def write_public(target: Path, text: str) -> None:
 
 def tang_keys(runner: Runner, key: str, directory: Path) -> None:
     fresh = storage.scratch(directory)
-    shutil.rmtree(fresh, ignore_errors=True)
+    if fresh.exists():
+        shutil.rmtree(fresh)
     for algorithm in TANG_ALGORITHMS:
         jwk = runner(["jose", "jwk", "gen", "-i", json.dumps({"alg": algorithm})], b"")
         thumbprint = runner(["jose", "jwk", "thp", "-i", "-"], jwk).decode().strip()
@@ -72,3 +79,6 @@ def x25519_pair(runner: Runner) -> tuple[bytes, str]:
     private = AUTH_PREFIX + _b32(_raw_tail(der, "private"))
     public = AUTH_PREFIX + _b32(_raw_tail(public_der, "public"))
     return private.encode(), public
+
+
+PAIRS = {"wireguard": wireguard_pair, "tor": x25519_pair}

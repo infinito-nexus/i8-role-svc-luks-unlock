@@ -49,7 +49,6 @@ RAW = {
             "grace_minutes": 5,
             "retry_seconds": 60,
             "daily_limit": 2,
-            "tor": {"watcher_port": 7402},
         },
     },
     "probes": {
@@ -57,7 +56,7 @@ RAW = {
             "endpoint": "203.0.113.5",
             "tunnel_address": "10.77.3.1",
             "relay_address": "192.168.1.2",
-            "watcher_public_key": "probe-public-key",
+            "watcher_public_key": "PROBE00000000000000000000000000000000000000=",
             "boot_grace_minutes": 15,
         },
     },

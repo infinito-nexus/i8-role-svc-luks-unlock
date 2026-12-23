@@ -131,6 +131,11 @@ def test_unknown_confirmation_alarms_and_changes_nothing(data):
     assert data["history"] == before
 
 
+def test_refusal_says_where_the_request_came_from():
+    (alarm,) = events.on_refused("alpha", "10.77.1.10", NOW).alarms
+    assert "10.77.1.10" in alarm.reason
+
+
 def test_served_request_moves_close_to_grace_after_it(settings, data):
     power_cut(settings, data, MATCH, SEEN)
     events.on_served(data, "alpha", NOW + 590)

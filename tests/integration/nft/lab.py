@@ -15,6 +15,8 @@ KEY_HOST_INSIDE = "192.168.50.1"
 INSIDE_PORT = 8080
 PEER_ADDRESSES = ("10.77.1.10", "10.77.2.10", "10.77.3.1")
 KEY_HOST_PORTS = ("22", "7400", "7501", "7502")
+PEER_PORTS = ("7400", "7501")
+TOR_USER = "nobody"
 
 LINKS = (
     f"link add wg-luks netns {KEY_HOST} type veth peer name wg-luks netns {PEERS}",
@@ -51,6 +53,7 @@ class Lab:
         forward = ["sysctl", "-qw", "net.ipv4.ip_forward=1"]
         subprocess.run(_inside(KEY_HOST, forward), check=True)
         self._listen(stack, KEY_HOST, KEY_HOST_PORTS)
+        self._listen(stack, PEERS, PEER_PORTS)
         self._listen(stack, INSIDE, (str(INSIDE_PORT),))
 
     def _listen(self, stack, name, ports):
@@ -64,6 +67,9 @@ class Lab:
         return run(_inside(KEY_HOST, argv), stdin)
 
     def reaches(self, source, target, port, name=PEERS):
-        script = [sys.executable, PEER_SCRIPT, "connect", source, target, str(port)]
+        return self.connects(name, "root", source, target, port)
+
+    def connects(self, name, user, *way):
+        script = [sys.executable, PEER_SCRIPT, "connect", user, *map(str, way)]
         done = subprocess.run(_inside(name, script), check=False)
         return done.returncode == 0

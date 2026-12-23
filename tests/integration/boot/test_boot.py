@@ -1,8 +1,10 @@
 import json
 import re
 import shutil
+import time
 from pathlib import Path
 
+from luks_unlock.policy import window
 from luks_unlock.watcher import state
 
 from tests.integration.render import REPO
@@ -18,6 +20,7 @@ def key_host(raw, lab):
         "LUKS_UNLOCK_STATE_DIR": "/lab/state",
         "LUKS_UNLOCK_CLI": "/lab/lib/luks-unlock.sh",
         "LUKS_UNLOCK_WG_UP": "/lab/wg_fake.sh",
+        "LUKS_UNLOCK_TOR_USER": "nobody",
     }
     files = examples.key_host(raw, **paths)
     for folder in ("etc", "state"):
@@ -32,16 +35,43 @@ def key_host(raw, lab):
     return {name: CREDENTIAL.sub("", text) for name, text in files.items()}
 
 
-def test_a_key_host_listens_after_a_boot_and_heals_its_firewall(boot, raw, tmp_path):
-    report = boot(key_host(raw, tmp_path), "key_host.sh")
-    assert report == ["active"] * 5 + ["listening"] * 3 + ["table inet luks_unlock"]
+def test_a_key_host_keeps_its_channel_without_the_watcher_and_without_a_firewall(
+    boot, raw, tmp_path
+):
+    files = key_host(raw, tmp_path)
+    opened = window.Window("alpha", "direct", time.time(), 600, 300, None)
+    with state.locked(tmp_path / "state" / "state.json") as data:
+        data["windows"]["alpha"] = window.to_dict(opened)
+    reloaded = ["held", "10.77.1.10 . 7501"]
+    rest = ["listening"] * 4 + ["nobody", "table inet luks_unlock"]
+    assert boot(files, "key_host.sh") == ["active"] * 6 + reloaded + rest
 
 
-def test_tunnel_comes_up_when_the_name_server_answers_late(boot, raw, tmp_path):
+def test_watcher_handles_once_what_tang_answered_while_it_was_away(boot, raw, tmp_path):
+    files = key_host(raw, tmp_path)
+    wanted = {name: text for name, text in files.items() if "-tang-" not in name}
+    assert boot(wanted, "away.sh") == ["1", "2"]
+
+
+def test_watcher_that_ends_at_every_start_raises_an_alarm(boot, raw, tmp_path):
+    files = key_host(raw, tmp_path)
+    (tmp_path / "etc" / "settings.json").write_text("{}")
+    watcher = "luks-unlock-watcher.service"
+    files[watcher] = files[watcher].replace("RestartSec=5", "RestartSec=100ms")
+    alarm = "[Service]\nType=oneshot\nExecStart=/usr/bin/echo %i\n"
+    files[f"{raw['alarm_target']}.service"] = alarm
+    assert boot(files, "failing.sh") == [watcher, "luks-unlock-watcher.socket"]
+
+
+def test_tunnel_comes_up_behind_its_rules_when_the_name_server_answers_late(
+    boot, raw, tmp_path
+):
     shutil.copy(HERE / "wg_late.sh", tmp_path / "wg-up.sh")
-    files = examples.server(raw, LUKS_UNLOCK_WG_UP="/lab/wg-up.sh")
+    paths = {"LUKS_UNLOCK_WG_UP": "/lab/wg-up.sh", "LUKS_UNLOCK_ETC_DIR": "/lab"}
+    files = examples.probe(raw, **paths)
+    (tmp_path / "nftables.conf").write_text(files["nftables.conf"])
     wanted = {name: files[name] for name in ("luks-unlock-wg.service",)}
-    assert boot(wanted, "late_dns.sh") == ["active"]
+    assert boot(wanted, "late_dns.sh") == ["active", "table inet luks_unlock"]
 
 
 def test_relay_can_be_restarted_after_it_was_used(boot, raw):

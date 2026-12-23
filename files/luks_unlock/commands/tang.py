@@ -41,6 +41,7 @@ def clear_lost(args: argparse.Namespace) -> None:
     loaded = settings_module.load(args.settings)
     with state.locked(args.state) as data:
         state.clear_lost(loaded, data, args.server)
+        keys.check_taken(_layout(args), args.server)
     print(f"Lost mark of {args.server} cleared; the next deploy exports new keys.")
 
 
@@ -63,6 +64,10 @@ def export_configs(args: argparse.Namespace) -> None:
         found = state.lost(loaded, data)
         changed = export.run(loaded, data, found, paths, runner.run)
     print(json.dumps({"changed": changed}))
+
+
+def watcher_onion(args: argparse.Namespace) -> None:
+    print(export.onion(args.onions, args.server, "watcher"))
 
 
 def _close_expired(loaded: settings_module.Settings, path: Path) -> None:
@@ -101,10 +106,11 @@ COMMANDS = {
     "init-state": (init_state, ("state",)),
     "lost": (lost, ("settings", "state")),
     "deploy-keys": (deploy_keys, (*KEYS, "tpm-device")),
-    "clear-lost": (clear_lost, ("settings", "state", "server")),
+    "clear-lost": (clear_lost, (*KEYS, "server")),
     "register-watcher": (register_watcher, (*KEYS, "server", "key")),
     "render-peers": (render_peers, ("settings", "state", "public", "out")),
     "export": (export_configs, (*KEYS, "out", "onions", "tangd")),
+    "watcher-onion": (watcher_onion, ("onions", "server")),
     "tick": (tick, ("settings", "state")),
     "watch": (watch, ("settings", "state")),
 }

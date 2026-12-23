@@ -1,0 +1,15 @@
+table inet luks_unlock
+delete table inet luks_unlock
+
+table inet luks_unlock {
+    chain output {
+        type filter hook output priority filter - 10; policy accept;
+        oifname "{{ LUKS_UNLOCK_WG_INTERFACE }}" tcp dport {{ luks_unlock_settings.tang.watcher_port }} meta skuid 0 accept
+        oifname "{{ LUKS_UNLOCK_WG_INTERFACE }}" tcp dport {{ luks_unlock_settings.tang.watcher_port }} tcp flags & (syn | ack) == syn drop
+    }
+
+    chain forward {
+        type filter hook forward priority filter - 10; policy accept;
+        oifname "{{ LUKS_UNLOCK_WG_INTERFACE }}" drop
+    }
+}

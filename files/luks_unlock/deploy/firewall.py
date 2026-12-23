@@ -44,6 +44,7 @@ def rules(settings: Settings) -> dict:
                 "tang_port": server.tang_port,
                 "log_prefix": journal.log_prefix(server.name),
                 "peers": _peers(settings, server),
+                "onion": server.transport == "tor",
             }
             for server in sorted(
                 settings.servers.values(), key=lambda entry: entry.name

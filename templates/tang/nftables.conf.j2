@@ -1,3 +1,4 @@
+{% set alarm = "limit rate 1/hour burst 1 packets counter log prefix" %}
 table inet luks_unlock
 delete table inet luks_unlock
 
@@ -8,7 +9,7 @@ table inet luks_unlock {
 
     chain input {
         type filter hook input priority filter - 10; policy accept;
-        ip daddr {{ luks_unlock_settings.tang.address }} tcp dport {{ luks_unlock_settings.tang.watcher_port }} iifname != { "lo", "{{ LUKS_UNLOCK_WG_INTERFACE }}" } drop
+        ip daddr {{ luks_unlock_settings.tang.address }} tcp dport {{ luks_unlock_settings.tang.watcher_port }} iifname != "{{ LUKS_UNLOCK_WG_INTERFACE }}" drop
 {% for server in ruleset.servers %}
 {% for peer in server.peers %}
         ip saddr {{ peer.address }} meta l4proto != tcp drop
@@ -21,11 +22,24 @@ table inet luks_unlock {
 {% endfor %}
 {% for server in ruleset.servers %}
         tcp dport {{ server.tang_port }} ip saddr . tcp dport @{{ ruleset.set }} accept
-        tcp dport {{ server.tang_port }} log prefix "{{ server.log_prefix }}" drop
+        iifname "{{ LUKS_UNLOCK_WG_INTERFACE }}" tcp dport {{ server.tang_port }} {{ alarm }} "{{ server.log_prefix }}"
+{% if server.onion %}
+        iifname "lo" tcp dport {{ server.tang_port }} {{ alarm }} "{{ server.log_prefix }}"
+{% endif %}
+        tcp dport {{ server.tang_port }} counter drop
 {% endfor %}
         iifname "{{ LUKS_UNLOCK_WG_INTERFACE }}" meta l4proto != tcp drop
         iifname "{{ LUKS_UNLOCK_WG_INTERFACE }}" tcp dport != {{ luks_unlock_settings.tang.watcher_port }} drop
         ip daddr {{ luks_unlock_settings.tang.address }} tcp dport != {{ luks_unlock_settings.tang.watcher_port }} tcp flags & (syn | ack) == syn drop
+    }
+
+    chain output {
+        type filter hook output priority filter - 10; policy accept;
+{% for server in ruleset.servers if server.onion %}
+        oifname "lo" tcp dport {{ server.tang_port }} meta skuid "{{ LUKS_UNLOCK_TOR_USER }}" accept
+        oifname "lo" tcp dport {{ server.tang_port }} tcp flags & (syn | ack) == syn {{ alarm }} "{{ server.log_prefix }}"
+        oifname "lo" tcp dport {{ server.tang_port }} tcp flags & (syn | ack) == syn counter drop
+{% endfor %}
     }
 
     chain forward {

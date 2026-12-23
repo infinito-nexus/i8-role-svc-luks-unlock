@@ -1,5 +1,3 @@
-import copy
-
 import luks_unlock_filters
 import pytest
 from ansible.errors import AnsibleFilterError
@@ -18,7 +16,6 @@ def test_missing_setting_fails_the_deploy_naming_the_key(raw):
         (("probes", "home"), "tunnel_address", "10.77.2.10", "home"),
         (("servers", "beta"), "tang_port", 7400, "beta"),
         (("servers", "beta"), "tang_port", 70000, "beta.tang_port"),
-        (("servers", "beta", "tor"), "watcher_port", 70000, "tor.watcher_port"),
         (("tang",), "watcher_port", 65536, "tang.watcher_port"),
         (("tang",), "wireguard_port", 65536, "tang.wireguard_port"),
     ],
@@ -31,13 +28,6 @@ def test_value_the_watcher_could_not_start_with_fails_the_deploy(
         parent = parent[part]
     parent[key] = value
     with pytest.raises(AnsibleFilterError, match=named):
-        luks_unlock_filters.luks_unlock_settings(raw)
-
-
-def test_two_onion_servers_on_one_local_port_fail_the_deploy(raw):
-    second = copy.deepcopy(raw["servers"]["beta"]) | {"tang_port": 7503}
-    raw["servers"]["gamma"] = second
-    with pytest.raises(AnsibleFilterError, match=r"gamma.*beta.*7402"):
         luks_unlock_filters.luks_unlock_settings(raw)
 
 

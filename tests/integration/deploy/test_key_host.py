@@ -17,15 +17,39 @@ def restarted(calls):
 
 
 def test_first_deploy_starts_no_unit_before_the_ones_it_requires(key_host):
-    names = {"firewall.service", "wg.service", "tor.service", "watcher.service"}
-    names |= {"tang-alpha.socket", "tang-beta.socket", "tick.timer"}
+    names = {"wg.service", "tor.service", "watcher.service", "tick.timer"}
+    names |= {"tang-alpha.socket", "tang-beta.socket", "watcher.socket"}
     calls = key_host.run("tang", "tang/host.yml")
     assert restarted(calls) == {f"luks-unlock-{name}" for name in names}
+    assert "reload luks-unlock-firewall.service" in calls
 
 
-def test_lost_server_is_cut_off_while_another_one_is_away(key_host):
+@pytest.mark.parametrize(
+    ("offline", "broken"),
+    [(["beta"], ""), ([], "watcher-key"), ([], "register-watcher")],
+)
+def test_lost_server_is_cut_off_while_another_one_sends_no_key(
+    key_host, offline, broken
+):
     key_host.run("tang", "tang/host.yml")
-    key_host.lost, key_host.offline = ["alpha"], ["beta"]
+    key_host.lost, key_host.offline, key_host.broken = ["alpha"], offline, broken
+    key_host.write("lib/luks_unlock/cli.py", "new")
     calls = key_host.run("tang", "tang/host.yml", fails=True)
     assert "stop luks-unlock-tang-alpha.socket" in calls
-    assert restarted(calls) == {"luks-unlock-wg.service"}
+    assert restarted(calls) == {
+        "luks-unlock-wg.service",
+        "luks-unlock-watcher.service",
+    }
+
+
+def test_server_cannot_change_the_facts_of_the_key_host(key_host):
+    key_host.hostile = ["beta"]
+    key_host.variables["LUKS_UNLOCK_TANGD"] = "/{{ 'os_family' in ansible_facts }}"
+    key_host.run("tang", "tang/host.yml")
+    unit = key_host.root / "systemd" / "luks-unlock-tang-beta@.service"
+    assert "ExecStart=/False %d" in unit.read_text().splitlines()
+
+
+def test_server_with_a_revoked_key_makes_a_new_one(key_host):
+    key_host.revoked = key_host.raw["probes"]["home"]["watcher_public_key"]
+    assert "register fresh-public-key" in key_host.run("tang", "tang/host.yml")

@@ -5,6 +5,9 @@ Description=Tang of LUKS unlock server {{ server.name }}
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal
+# Exception: journald drops the lines of a unit that logs too fast, so a flood of requests
+# would hide the answered one that has to raise the alarm.
+LogRateLimitBurst=100000000
 DynamicUser=yes
 ExecCondition=+/usr/sbin/nft --check delete table inet luks_unlock
 {% for path in credentials %}

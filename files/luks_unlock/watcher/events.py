@@ -188,8 +188,12 @@ def on_served(data: dict, server: str, now: float) -> Outcome:
     return result
 
 
-def on_refused(server: str, now: float) -> Outcome:
-    return outcome([Alarm(server, "recovery request on a closed path refused", now)])
+def on_refused(server: str, source: str | None, now: float) -> Outcome:
+    reason = (
+        f"recovery request from {source} on a closed path refused; "
+        "further ones to that port raise no alarm for an hour"
+    )
+    return outcome([Alarm(server, reason, now)])
 
 
 def open_windows(settings: Settings, data: dict, now: float) -> set[str]:

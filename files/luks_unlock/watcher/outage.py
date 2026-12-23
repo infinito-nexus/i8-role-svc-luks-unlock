@@ -9,17 +9,16 @@ def observe(
     uptime = fields.integer(payload, "uptime_seconds", "payload")
     settled = uptime >= settings.probes[probe].boot_grace_minutes * 60
     observed = fields.mapping(fields.require(payload, "servers", "payload"), "servers")
-    clear = data["clear"]
+    clear, boot = data["clear"], [probe, boot_id]
     was_down: dict[str, bool] = {}
     for server in settings.servers.values():
         if server.site != probe or server.lan_address not in observed:
             continue
         if observed[server.lan_address] is not None:
-            was_down[server.name] = (
-                server.name in clear and clear[server.name] != boot_id
-            )
+            last = {server.name: boot, **clear}[server.name]
+            was_down[server.name] = last[0] == probe and last != boot
             continue
         was_down[server.name] = False
         if settled:
-            clear[server.name] = boot_id
+            clear[server.name] = boot
     return was_down

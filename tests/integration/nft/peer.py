@@ -1,3 +1,5 @@
+import os
+import pwd
 import socket
 import sys
 import time
@@ -16,7 +18,8 @@ def listen(ports):
     time.sleep(3600)
 
 
-def connect(source, target, port):
+def connect(user, source, target, port):
+    os.setuid(pwd.getpwnam(user).pw_uid)
     try:
         socket.create_connection((target, int(port)), WAIT, (source, 0)).close()
     except OSError:

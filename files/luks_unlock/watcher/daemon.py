@@ -1,11 +1,13 @@
 import errno
 import json
+import os
 import selectors
 import socket
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 
 from luks_unlock.deploy import wireguard
 from luks_unlock.deploy.keygen import Runner
@@ -22,6 +24,7 @@ from luks_unlock.watcher import (
 )
 
 TICK_SECONDS = 1
+FIRST_SOCKET = 3
 DESCRIPTORS_EXHAUSTED = (errno.EMFILE, errno.ENFILE)
 
 
@@ -41,28 +44,34 @@ class Intake:
     retry_at: float
 
 
-def tor_ports(settings: Settings) -> list[int]:
-    return sorted(
-        server.watcher_port
-        for server in settings.servers.values()
-        if server.watcher_port is not None
-    )
+def listeners() -> list[Listener]:
+    # Exception: any account may listen on the tunnel port, so systemd holds it from the
+    # boot on; a port the watcher opened itself would be free while it restarts.
+    if "LISTEN_FDS" not in os.environ:
+        raise LuksUnlockError(
+            "The watcher got no sockets; start it with luks-unlock-watcher.socket."
+        )
+    found = []
+    for offset in range(int(os.environ["LISTEN_FDS"])):
+        sock = socket.socket(fileno=FIRST_SOCKET + offset)
+        onion = sock.family == socket.AF_UNIX
+        found.append(Listener(sock, "tor" if onion else "wireguard"))
+    return found
 
 
-def listeners(ctx: dispatch.Context) -> list[Listener]:
-    tang = ctx.settings.tang
-    wg = socket.create_server((tang.address, tang.watcher_port))
-    tor = [
-        Listener(socket.create_server(("127.0.0.1", port)), "tor")
-        for port in tor_ports(ctx.settings)
-    ]
-    return [Listener(wg, "wireguard"), *tor]
-
-
-def route_of(listener: Listener, peer: tuple) -> channel.Route:
+def route_of(listener: Listener, peer: tuple | str) -> channel.Route:
     if listener.transport == "wireguard":
         return channel.Route("wireguard", str(peer[0]))
-    return channel.Route("tor", str(listener.sock.getsockname()[1]))
+    return channel.Route("tor", Path(listener.sock.getsockname()).name)
+
+
+def _happened(ctx: dispatch.Context, event: journal.Event, runner: Runner) -> None:
+    if event.kind == journal.REFUSED_EVENT:
+        outcome = events.on_refused(event.server, event.source, event.at)
+    else:
+        with state.locked(ctx.state_path) as data:
+            outcome = events.on_served(data, event.server, event.at)
+    effects.apply(ctx.settings, outcome, runner)
 
 
 def journal_event(ctx: dispatch.Context, raw: bytes, runner: Runner) -> None:
@@ -70,19 +79,12 @@ def journal_event(ctx: dispatch.Context, raw: bytes, runner: Runner) -> None:
         entry = json.loads(raw)
     except ValueError:
         return
-    if not isinstance(entry, dict) or "MESSAGE" not in entry:
+    if not isinstance(entry, dict) or "MESSAGE" not in entry or journal.handled(entry):
         return
-    unit = str(entry["_SYSTEMD_UNIT"]) if "_SYSTEMD_UNIT" in entry else ""
-    event = journal.classify(unit, str(entry["MESSAGE"]))
-    if event is None or event.server not in ctx.settings.servers:
-        return
-    now = time.time()
-    if event.kind == journal.REFUSED_EVENT:
-        outcome = events.on_refused(event.server, now)
-    else:
-        with state.locked(ctx.state_path) as data:
-            outcome = events.on_served(data, event.server, now)
-    effects.apply(ctx.settings, outcome, runner)
+    event = journal.classify(entry)
+    if event is not None and event.server in ctx.settings.servers:
+        _happened(ctx, event, runner)
+    journal.remember(entry)
 
 
 def endpoint_lookup(settings: Settings, runner: Runner) -> Callable[[str], str]:
@@ -137,7 +139,7 @@ def pause(intake: Intake) -> None:
 def resume(intake: Intake, now: float) -> None:
     if intake.open or now < intake.retry_at:
         return
-    if connections.pending(intake.selector) < intake.limit:
+    if len(connections.held(intake.selector)) < intake.limit:
         for listener in intake.listeners:
             intake.selector.register(listener.sock, selectors.EVENT_READ, listener)
         intake.open = True
@@ -166,7 +168,8 @@ def admit(
         return
     intake.exhausted = False
     connections.register(intake.selector, conn, route_of(listener, peer), time.time())
-    if connections.pending(intake.selector) >= intake.limit:
+    full = len(connections.held(intake.selector)) >= intake.limit
+    if full and not connections.evict(intake.selector):
         pause(intake)
 
 
@@ -176,8 +179,9 @@ def on_ready(
     key: selectors.SelectorKey,
     runner: Runner,
 ) -> None:
-    if key.data is None:
-        journal_event(ctx, key.fileobj.readline(), runner)
+    if isinstance(key.data, journal.Follower):
+        for raw in key.data.lines():
+            guarded(ctx, runner, partial(journal_event, ctx, raw, runner))
     elif isinstance(key.data, Listener):
         admit(ctx, intake, key.data, runner)
     else:
@@ -198,7 +202,8 @@ def expire(
 
 
 def cycle(ctx: dispatch.Context, intake: Intake, runner: Runner) -> None:
-    for key, _ in intake.selector.select(TICK_SECONDS):
+    ready = [key for key, _ in intake.selector.select(TICK_SECONDS)]
+    for key in sorted(ready, key=lambda key: isinstance(key.data, Listener)):
         guarded(ctx, runner, partial(on_ready, ctx, intake, key, runner))
     expire(ctx, intake.selector, runner)
     resume(intake, time.time())
@@ -208,7 +213,7 @@ def run(ctx: dispatch.Context, runner: Runner) -> None:
     reconcile(ctx, runner)
     intake = Intake(
         selector=selectors.DefaultSelector(),
-        listeners=listeners(ctx),
+        listeners=listeners(),
         limit=ctx.settings.tang.watcher_max_pending,
         open=False,
         exhausted=False,
@@ -216,7 +221,7 @@ def run(ctx: dispatch.Context, runner: Runner) -> None:
     )
     resume(intake, time.time())
     follower = journal.follow()
-    intake.selector.register(follower.stdout, selectors.EVENT_READ, None)
-    while follower.poll() is None:
+    intake.selector.register(follower.process.stdout, selectors.EVENT_READ, follower)
+    while follower.process.poll() is None:
         cycle(ctx, intake, runner)
     raise LuksUnlockError("The journal follower ended; the watcher stops.")

@@ -18,18 +18,23 @@ UNREACHABLE = {
 STUBS = ("systemctl", "usermod")
 
 
+def _local(python: str) -> dict:
+    return {"ansible_connection": "local", "ansible_python_interpreter": python}
+
+
 class Deploy:
     def __init__(self, root: Path, raw: dict):
         self.root, self.raw = root, raw
         self.log = root / "systemctl.log"
         self.lost: list[str] = []
         self.offline: list[str] = []
+        self.hostile: list[str] = []
+        self.broken = self.revoked = ""
         self.variables = {
             "LUKS_UNLOCK_TOR_USER": "root",
             "LUKS_UNLOCK_CLI": str(HERE / "cli.sh"),
             "LUKS_UNLOCK_UNIT_STARTED": str(REPO / "files" / "unit-started.sh"),
             "LUKS_UNLOCK_TANGD": "/usr/libexec/tangd",
-            "ansible_python_interpreter": sys.executable,
         }
         for name in FOLDERS:
             (root / name.lower()).mkdir()
@@ -62,7 +67,8 @@ class Deploy:
 
     def _play(self, fails: str | bool) -> None:
         names = ["tang", *self.raw["servers"], *self.raw["probes"]]
-        hosts = {name: {"ansible_connection": "local"} for name in names}
+        hosts = {name: _local(sys.executable) for name in names}
+        hosts |= {name: _local(str(HERE / "hostile.sh")) for name in self.hostile}
         hosts |= dict.fromkeys(self.offline, UNREACHABLE)
         self.write("hosts.json", json.dumps({"all": {"hosts": hosts}}))
         argv = ["-i", "hosts.json", "-e", "@extra.json", "play.yml"]
@@ -73,6 +79,8 @@ class Deploy:
             "STARTS": str(self.root / "starts"),
             "SYSTEMD_DIR": self.variables["LUKS_UNLOCK_SYSTEMD_DIR"],
             "LOST_SERVERS": json.dumps(self.lost),
+            "BROKEN_COMMAND": self.broken,
+            "REVOKED_KEY": self.revoked,
             "ANSIBLE_PIPELINING": "True",
             "ANSIBLE_FILTER_PLUGINS": str(REPO / "filter_plugins"),
         }

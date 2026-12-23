@@ -10,6 +10,10 @@ After=nftables.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f {{ LUKS_UNLOCK_NFT_FILE }}
+ExecReload=/usr/sbin/nft -f {{ LUKS_UNLOCK_NFT_FILE }}
+# Exception: the file holds no open path, so a server inside its window would be refused
+# until the next tick. A tick that fails raises its own alarm.
+ExecReload=-{{ LUKS_UNLOCK_CLI }} tick --settings {{ LUKS_UNLOCK_SETTINGS_FILE }} --state {{ LUKS_UNLOCK_STATE_FILE }}
 ExecStop=/usr/sbin/nft delete table inet luks_unlock
 
 [Install]

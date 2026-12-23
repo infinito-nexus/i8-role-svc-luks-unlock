@@ -5,6 +5,13 @@ from tests.integration.render import Role
 FAKE_ONION = "a" * 56 + ".onion"
 RULESET = "{{ LUKS_UNLOCK_SETTINGS_RAW | luks_unlock_rules }}"
 CREDENTIAL = "/var/lib/luks-unlock/keys/tang/alpha/thumbprint.jwk.cred"
+KEY_HOST_UNITS = (
+    "firewall.service",
+    "watcher.socket",
+    "watcher.service",
+    "tick.service",
+    "tick.timer",
+)
 
 
 def programs(root: Path) -> dict:
@@ -47,7 +54,7 @@ def key_host(raw, **overrides) -> dict[str, str]:
             "tor.service.j2", tor_name="onion services", tor_config="/etc/torrc"
         ),
     }
-    for unit in ("firewall.service", "watcher.service", "tick.service", "tick.timer"):
+    for unit in KEY_HOST_UNITS:
         files[f"luks-unlock-{unit}"] = role.render(f"tang/{unit}.j2")
     for name, server in role.evaluate("{{ luks_unlock_settings.servers }}").items():
         files[f"luks-unlock-tang-{name}.socket"] = role.render(
@@ -64,6 +71,7 @@ def probe(raw, **overrides) -> dict[str, str]:
     settings = role.evaluate("{{ luks_unlock_settings }}")
     files = {
         "luks-unlock-wg.service": _node_wireguard(role, "10.77.3.1"),
+        "nftables.conf": role.render("node/nftables.conf.j2"),
         "probe.json": role.render("node/probe.json.j2"),
         "wg-peers.conf": role.render(
             "node/tang-peer.conf.j2", luks_unlock_tang_public="PUBLIC="
@@ -91,7 +99,6 @@ def server(raw, **overrides) -> dict[str, str]:
         ),
         "torrc": role.render("node/torrc-client.j2"),
         "watcher-target.json": role.render(
-            "node/watcher-target.json.j2",
-            luks_unlock_target=target | {"socks_port": "9063"},
+            "node/watcher-target.json.j2", luks_unlock_target=target
         ),
     }
