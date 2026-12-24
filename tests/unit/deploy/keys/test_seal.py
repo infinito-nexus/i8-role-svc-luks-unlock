@@ -15,6 +15,8 @@ from tests.unit.deploy.keys.conftest import (
     with_keys,
 )
 
+KEPT = []
+
 
 @pytest.mark.parametrize("noted", [True, False])
 def test_tpm_switched_on_later_refuses_the_keys_sealed_without_it(
@@ -68,9 +70,10 @@ class Sealed(FakeRunner):
     def __call__(self, argv, stdin):
         found = super().__call__(argv, stdin)
         if argv[:2] == ["systemd-creds", "encrypt"]:
-            Path(argv[-1]).write_bytes(stdin)
+            KEPT.append(stdin)
+            Path(argv[-1]).write_text(str(len(KEPT) - 1))
         if argv[:2] == ["systemd-creds", "decrypt"]:
-            return Path(argv[-2]).read_bytes()
+            return KEPT[int(Path(argv[-2]).read_text())]
         if argv[:2] in (["wg", "genkey"], ["openssl", "genpkey"]):
             Sealed.made += 1
             return bytes([Sealed.made]) * 48
@@ -188,7 +191,7 @@ def test_new_key_never_stands_beside_the_public_half_of_the_old_one(
         with pytest.raises(LuksUnlockError, match="power cut"):
             keys.deploy(layout, settings, set(), tmp_path, Sealed())
     keys.deploy(layout, settings, set(), tmp_path, Sealed())
-    private = layout.host_key().read_bytes()
+    private = keygen.decrypt(Sealed(), layout.host_key())
     published = layout.host_public().read_text().strip()
     assert published == hashlib.sha256(private).hexdigest()
 
