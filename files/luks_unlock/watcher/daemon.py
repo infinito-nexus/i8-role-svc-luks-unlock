@@ -20,6 +20,7 @@ from luks_unlock.watcher import (
     effects,
     events,
     journal,
+    notes,
     state,
 )
 
@@ -69,8 +70,13 @@ def _happened(ctx: dispatch.Context, event: journal.Event, runner: Runner) -> No
     if event.kind == journal.REFUSED_EVENT:
         outcome = events.on_refused(event.server, event.source, event.at)
     else:
-        with state.locked(ctx.state_path) as data:
-            outcome = events.on_served(data, event.server, event.at)
+        try:
+            with state.locked(ctx.state_path) as data:
+                outcome = events.on_served(data, event.server, event.at)
+        except state.DamageError as exc:
+            outcome = events.on_served(state.empty(), event.server, event.at)
+            effects.tell(ctx.settings, outcome.alarms, runner)
+            raise state.DamageError(str(exc)) from exc
     effects.apply(ctx.settings, outcome, runner)
 
 
@@ -107,6 +113,7 @@ def resolve(name: str) -> set[str]:
 
 
 def reconcile(ctx: dispatch.Context, runner: Runner) -> None:
+    notes.renew(ctx.state_path, ctx.tell)
     with state.locked(ctx.state_path) as data:
         keep = effects.wanted(ctx.settings, data, time.time())
         effects.prune(ctx.settings, keep, runner)
@@ -115,6 +122,9 @@ def reconcile(ctx: dispatch.Context, runner: Runner) -> None:
 def reconciled(ctx: dispatch.Context, runner: Runner) -> str:
     try:
         reconcile(ctx, runner)
+    except state.DamageError as exc:
+        notes.shut(ctx.settings, exc, time.time(), runner)
+        return f"every window closed ({exc})"
     except (LuksUnlockError, OSError) as exc:
         return f"open_paths not reconciled ({exc})"
     return "open_paths reconciled"
@@ -123,9 +133,10 @@ def reconciled(ctx: dispatch.Context, runner: Runner) -> str:
 def guarded(ctx: dispatch.Context, runner: Runner, step: Callable[[], None]) -> None:
     try:
         step()
+    except state.DamageError as exc:
+        notes.shut(ctx.settings, exc, time.time(), runner)
     except (LuksUnlockError, OSError) as exc:
-        restored = reconciled(ctx, runner)
-        reason = f"watcher event failed, {restored}: {exc}"
+        reason = f"watcher event failed, {reconciled(ctx, runner)}: {exc}"
         effects.host_alarm(ctx.settings, reason, runner)
 
 
@@ -210,7 +221,7 @@ def cycle(ctx: dispatch.Context, intake: Intake, runner: Runner) -> None:
 
 
 def run(ctx: dispatch.Context, runner: Runner) -> None:
-    reconcile(ctx, runner)
+    guarded(ctx, runner, partial(reconcile, ctx, runner))
     intake = Intake(
         selector=selectors.DefaultSelector(),
         listeners=listeners(),
@@ -222,6 +233,8 @@ def run(ctx: dispatch.Context, runner: Runner) -> None:
     resume(intake, time.time())
     follower = journal.follow()
     intake.selector.register(follower.process.stdout, selectors.EVENT_READ, follower)
+    pulse = notes.Pulse()
     while follower.process.poll() is None:
         cycle(ctx, intake, runner)
+        pulse.check(ctx.settings, runner)
     raise LuksUnlockError("The journal follower ended; the watcher stops.")

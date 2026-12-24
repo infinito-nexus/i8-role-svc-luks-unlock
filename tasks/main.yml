@@ -5,7 +5,7 @@
 
 - name: "📦 Install the luks-unlock library on every host kind"
   ansible.builtin.include_tasks: library.yml
-  when: >-
+  when: &has_a_kind >-
     inventory_hostname == LUKS_UNLOCK_TANG_HOST
     or inventory_hostname in luks_unlock_settings.probes
     or inventory_hostname in luks_unlock_settings.servers
@@ -23,3 +23,7 @@
   when: >-
     inventory_hostname in luks_unlock_settings.servers
     and not luks_unlock_settings.servers[inventory_hostname].lost
+
+- name: "🧹 Clean up behind the scripts that now use the new version"
+  ansible.builtin.include_tasks: superseded.yml
+  when: *has_a_kind

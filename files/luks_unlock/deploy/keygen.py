@@ -12,6 +12,7 @@ Runner = Callable[[list[str], bytes], bytes]
 TANG_ALGORITHMS = ("ES512", "ECMR")
 THUMBPRINT = re.compile(r"[A-Za-z0-9_-]{20,}")
 X25519_RAW = 32
+X25519_HEAD = bytes.fromhex("302e020100300506032b656e04220420")
 AUTH_PREFIX = "descriptor:x25519:"
 # Exception: Tor loads a key of zeros, but ends when it publishes the onion, and with it
 # the onions of all other servers.
@@ -55,10 +56,13 @@ def tang_keys(runner: Runner, key: str, directory: Path) -> None:
     storage.publish(directory)
 
 
+def wireguard_public(runner: Runner, private: bytes) -> str:
+    return runner(["wg", "pubkey"], private).decode().strip()
+
+
 def wireguard_pair(runner: Runner) -> tuple[bytes, str]:
     private = runner(["wg", "genkey"], b"")
-    public = runner(["wg", "pubkey"], private).decode().strip()
-    return private, public
+    return private, wireguard_public(runner, private)
 
 
 def _raw_tail(der: bytes, what: str) -> bytes:
@@ -71,14 +75,30 @@ def _b32(raw: bytes) -> str:
     return base64.b32encode(raw).decode().rstrip("=")
 
 
+def x25519_public(runner: Runner, private: bytes) -> str:
+    text = private.decode().strip().removeprefix(AUTH_PREFIX)
+    der = X25519_HEAD + base64.b32decode(f"{text}====")
+    argv = ["openssl", "pkey", "-inform", "DER", "-pubout", "-outform", "DER"]
+    return AUTH_PREFIX + _b32(_raw_tail(runner(argv, der), "public"))
+
+
 def x25519_pair(runner: Runner) -> tuple[bytes, str]:
     der = runner(["openssl", "genpkey", "-algorithm", "x25519", "-outform", "DER"], b"")
-    public_der = runner(
-        ["openssl", "pkey", "-inform", "DER", "-pubout", "-outform", "DER"], der
-    )
-    private = AUTH_PREFIX + _b32(_raw_tail(der, "private"))
-    public = AUTH_PREFIX + _b32(_raw_tail(public_der, "public"))
-    return private.encode(), public
+    private = (AUTH_PREFIX + _b32(_raw_tail(der, "private"))).encode()
+    return private, x25519_public(runner, private)
 
 
 PAIRS = {"wireguard": wireguard_pair, "tor": x25519_pair}
+PUBLIC_HALF = {"wireguard": wireguard_public, "tor": x25519_public}
+
+
+def ensure_pair(
+    runner: Runner, kind: str, key: str, target: Path, published: Path
+) -> None:
+    if not target.exists():
+        published.unlink(missing_ok=True)
+        private, public = PAIRS[kind](runner)
+        encrypt(runner, key, target.name.removesuffix(".cred"), private, target)
+    else:
+        public = PUBLIC_HALF[kind](runner, decrypt(runner, target))
+    write_public(published, public)

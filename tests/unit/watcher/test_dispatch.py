@@ -1,7 +1,9 @@
 import json
+from dataclasses import replace
 
+import pytest
 from luks_unlock.policy import history
-from luks_unlock.watcher import channel, dispatch, events, protocol, state
+from luks_unlock.watcher import channel, dispatch, events, notes, protocol, state
 
 NOW = 100 * 86400.0
 SEEN = {
@@ -41,6 +43,15 @@ def test_power_cut_seen_through_a_new_probe_boot_opens_relay(ctx):
     presence(ctx, "boot-1", IDLE)
     _, result = presence(ctx, "boot-2", SEEN)
     assert result.opened == [("alpha", "relay")]
+
+
+def test_path_of_the_window_before_is_closed_when_the_new_one_is_told(ctx):
+    presence(ctx, "boot-1", IDLE)
+    presence(ctx, "boot-2", SEEN)
+    order = []
+    noted = replace(ctx, close=order.append, tell=lambda _alarms: order.append("told"))
+    dispatch.handle(noted, WATCHER, protocol.encode("reboot", {}), NOW)
+    assert order == [[("alpha", "relay")], "told"]
 
 
 def test_waiting_server_under_the_same_probe_boot_is_a_single_outage(ctx):
@@ -113,3 +124,11 @@ def test_malformed_message_raises_an_alarm(ctx):
     reply, result = dispatch.handle(ctx, WATCHER, b"not json\n", NOW)
     assert reply["ok"] is False
     assert len(result.alarms) == 1
+
+
+def test_tamper_report_beside_a_damage_that_is_known_is_noted(ctx, runner):
+    ctx.state_path.write_bytes(b"")
+    notes.shut(ctx.settings, state.DamageError("known"), NOW, runner)
+    with pytest.raises(state.DamageError, match="valid JSON"):
+        dispatch.handle(ctx, WATCHER, protocol.encode("tamper", {}), NOW)
+    assert notes.pending(ctx.state_path) == {"alpha"}

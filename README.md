@@ -28,9 +28,22 @@ its window minutes and its grace period, two ports of the same number among
 than one of Tang host, server and probe: each kind brings its own tunnel and
 firewall rules.
 
+A server that announces another start more than a minute after the last one gets
+a window of its own, which counts towards `daily_limit`.
+
+Tor is installed only on a server that uses it and, for such a server, on the
+Tang host. Debian's package then starts a Tor client of its own on
+`127.0.0.1:9050`. The role neither uses nor stops it, and it does not remove the
+Tor that its earlier versions installed on every host: another service can need it.
+
 A new probe makes its key during its own first deploy. Put any text into its
 `watcher_public_key`, deploy the probe, and copy the key that the error names.
 The Tang host refuses a text that is no WireGuard key and keeps its tunnel up.
+
+Every version of the program has a folder of its own below `/usr/lib/luks-unlock`,
+and the link `current` there names the one in use. A deploy copies a new version
+beside it and switches the link. When it comes to its end without an error, it
+removes the old folder.
 
 ## Key custody
 
@@ -41,11 +54,25 @@ unavailable. On a host with `tang.tpm2: false` they use `--with-key=host`:
 the host key then lies on the same disk, so **theft of the whole Tang host
 exposes the keys**.
 
-The first deploy notes how the keys are sealed. When `tang.tpm2` changes
-later, the deploy stops, because keys that were once sealed with the host key
-alone can still be in backups or unused blocks of that disk. Set it back, or
-delete `/var/lib/luks-unlock/keys`: the next deploy then makes new keys, and
-every disk has to be bound again.
+The deploy notes beside the keys how they are sealed, so a backup of
+`/var/lib/luks-unlock/keys` carries that note. When `tang.tpm2` changes later,
+the deploy stops, because keys that were once sealed with the host key alone can
+still be in backups or unused blocks of that disk. Set it back, and the keys
+stay good. For new keys move that folder away and deploy again: every disk loses
+its binding then, opens with its passphrase only and has to be bound again. To go
+back to the old folder, put it in place and set `tang.tpm2` back before the next
+deploy. A folder from an older backup can lack the note: write the file
+`sealed-with` into it first, one line with `host` or `host+tpm2`, as its keys are
+sealed. The next deploy reads the public halves from the keys that are there.
+
+In any other case the deploy makes Tang keys for a server only once. When they
+are missing later and no kill switch took them, it stops before it makes any
+key and names the servers. Restore their own folders below
+`/var/lib/luks-unlock/keys/tang` then, and no others. When there is no backup, or
+to get new keys on purpose, set `lost` for these servers and deploy, then unset it
+and deploy again: every disk of them has to be bound again. The deploy knows the
+first time from `/var/lib/luks-unlock/public`, so a Tang host that lost this folder
+too makes new keys without a word.
 
 ## Who the watcher believes
 
@@ -92,6 +119,19 @@ were last loaded; the hour of an alarm starts anew with them too. It leaves out
 a server or probe that tries a port its tunnel address has no use for: such a
 packet is dropped without a trace.
 
+A state file that is damaged or cannot be written closes every window, and none
+opens until the file is in order. When it only cannot be read for a moment, the
+windows go on afterwards. The damage raises one alarm, which comes again every
+hour while it lasts, and at once when it changes. Meanwhile
+`luks-unlock-tick.service` fails, and the watcher rejects what a server reports
+with an alarm that names the server. A tamper report marks its server lost as
+soon as the file can be written. While the whole disk takes no writes, a restart of
+the Tang host forgets that report. Set `lost` for the server in the inventory and
+deploy, then nothing depends on that file any more.
+
+`luks-unlock-tick.timer` closes the windows at their end. The watcher raises an
+alarm when that has not run for five minutes, and every hour until it runs again.
+
 After a restart the watcher reads the journal from where it stopped, so a key
 that Tang handed out in between still raises its alarm.
 
@@ -123,6 +163,16 @@ luks-unlock clear-lost --settings /etc/luks-unlock/settings.json \
 The command refuses while the inventory flag is still set, and until a deploy
 has taken the old keys away: otherwise the next one would keep them.
 
+The lost marks stand in `/var/lib/luks-unlock/state.json`. When that file is gone,
+the deploy stops instead of starting without them. Put it back from a backup, and
+set `lost` for every server that was reported since that backup. When there is none,
+set `lost` for every server that was ever reported and deploy: that takes their keys
+and stops once more. Only then create a new file and deploy again:
+
+```sh
+luks-unlock new-state --state /var/lib/luks-unlock/state.json
+```
+
 ## Watcher sender
 
 Servers get `/usr/lib/lim/watcher-send <kind>`, reading a JSON object on
@@ -145,6 +195,20 @@ that folder, turns a skipped test into a failure:
 ```sh
 sudo python3 -m pytest tests/integration -q --no-skips
 ```
+
+The tests in `tests/e2e` deploy the role to three virtual machines with systemd: a
+Tang host, a probe and a server, with a wide network and a site LAN between them.
+They cut the power, announce restarts, mark the server as lost and give it an
+encrypted disk that has to unlock itself. They need QEMU, OpenSSH, git, Ansible,
+the Python package `bcrypt` and 4 GB of memory, but no root:
+
+```sh
+python3 -m pytest tests/e2e -v --machines kvm --images ~/images --logs ~/machine-logs
+```
+
+`--machines tcg` does the same without `/dev/kvm`, but it takes hours and 6 GB. The
+image, core and linux-image-manager come from the pins in `tests/e2e/lab/pins.py`.
+`--logs` keeps what the machines logged and takes out whatever looks like a key.
 
 ## License
 

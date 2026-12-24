@@ -33,7 +33,7 @@ def test_lost_server_is_cut_off_while_another_one_sends_no_key(
 ):
     key_host.run("tang", "tang/host.yml")
     key_host.lost, key_host.offline, key_host.broken = ["alpha"], offline, broken
-    key_host.write("lib/luks_unlock/cli.py", "new")
+    key_host.write("lib/current/luks_unlock/cli.py", "new")
     calls = key_host.run("tang", "tang/host.yml", fails=True)
     assert "stop luks-unlock-tang-alpha.socket" in calls
     assert restarted(calls) == {

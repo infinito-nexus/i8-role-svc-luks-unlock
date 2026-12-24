@@ -1,7 +1,10 @@
+import errno
 import json
 import selectors
 import subprocess
 import sys
+import time
+from functools import partial
 
 import pytest
 from luks_unlock.policy import window
@@ -76,7 +79,11 @@ def test_a_line_that_fails_does_not_take_the_next_one_with_it(ctx, runner, follo
     follower.process.stdin.write(b"\n".join([*lines, b""]))
     key = selectors.SelectorKey(follower.process.stdout, 0, 0, follower)
     daemon.on_ready(ctx, None, key, runner)
-    assert len(runner.commands("systemctl", "start")) == len(lines)
+    told = [argv[-1] for argv in runner.commands("systemctl", "start")]
+    served, damaged, refused = told
+    assert "served-recovery-request" in served
+    assert "every-window-closed" in damaged
+    assert "on-a-closed-path-refused" in refused
 
 
 class Watcher:
@@ -145,6 +152,27 @@ def test_grace_starts_when_tang_answered_not_when_the_watcher_reads_it(ctx, runn
     daemon.journal_event(ctx, raw_line(SERVED, "stdout", _SYSTEMD_UNIT=UNIT), runner)
     with state.locked(ctx.state_path) as data:
         assert data["windows"]["alpha"]["first_served_at"] == AT
+
+
+def test_key_handed_out_while_the_state_cannot_be_read_ends_the_window(
+    ctx, runner, monkeypatch
+):
+    opened = window.Window("alpha", "direct", time.time() - 10, 600, 5, None)
+    with state.locked(ctx.state_path) as data:
+        data["windows"]["alpha"] = window.to_dict(opened)
+    daemon.reconcile(ctx, runner)
+    assert runner.elements
+
+    def out_of_files(*_given, **_named):
+        raise OSError(errno.ENFILE, "Too many open files in system")
+
+    line = raw_line(SERVED, "stdout", _SYSTEMD_UNIT=UNIT)
+    handed_out = partial(daemon.journal_event, ctx, line, runner)
+    with monkeypatch.context() as full:
+        full.setattr(type(ctx.state_path), "open", out_of_files)
+        daemon.guarded(ctx, runner, handed_out)
+    daemon.reconcile(ctx, runner)
+    assert runner.elements == set()
 
 
 @pytest.mark.parametrize(

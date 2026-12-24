@@ -4,10 +4,11 @@ import socket
 import subprocess
 import time
 from contextlib import ExitStack
+from dataclasses import replace
 from functools import partial
 
 import pytest
-from luks_unlock.watcher import channel, connections, daemon, protocol
+from luks_unlock.watcher import channel, connections, daemon, effects, protocol
 
 WATCHER = channel.Route("wireguard", "10.77.2.10")
 PROBE = channel.Route("wireguard", "10.77.3.1")
@@ -33,6 +34,7 @@ def answer(ctx, runner, route, line):
 
     ours, theirs = socket.socketpair()
     with theirs:
+        ctx = replace(ctx, tell=partial(effects.tell, ctx.settings, runner=strict))
         step = partial(connections.answer, ctx, ours, route, line, strict)
         daemon.guarded(ctx, strict, step)
         return json.loads(theirs.recv(protocol.MAX_LINE))
@@ -138,6 +140,16 @@ def test_message_that_has_arrived_is_not_dropped_for_a_newcomer(doors):
     first.sendall(REBOOT)
     doors.turn(1)
     assert answered(first)
+
+
+def test_sender_that_never_reads_its_answer_keeps_nobody_waiting(doors):
+    silent, other = doors.knock(0), doors.knock(1)
+    silent.sendall(b'{"kind": "' + b"\x7f" * 65000 + b'", "payload": {}}\n')
+    other.sendall(REBOOT)
+    began = time.monotonic()
+    doors.turn(4)
+    assert time.monotonic() - began < connections.READ_TIMEOUT
+    assert answered(other)
 
 
 def test_senders_with_one_place_each_wait_until_one_is_free(doors):

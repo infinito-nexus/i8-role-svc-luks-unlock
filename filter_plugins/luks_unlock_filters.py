@@ -1,3 +1,4 @@
+import hashlib
 import importlib
 import sys
 from dataclasses import asdict
@@ -37,10 +38,25 @@ def luks_unlock_probe_entry(server: dict) -> dict:
     }
 
 
+def luks_unlock_modules(package: str) -> list[str]:
+    found = (Path(FILES) / package).rglob("*.py")
+    return sorted(str(path.relative_to(FILES)) for path in found)
+
+
+def luks_unlock_version(package: str) -> str:
+    content = hashlib.sha256()
+    for module in luks_unlock_modules(package):
+        text = (Path(FILES) / module).read_bytes()
+        content.update(f"{module} {len(text)}\n".encode() + text)
+    return content.hexdigest()[:16]
+
+
 class FilterModule:
     def filters(self) -> dict:
         return {
             "luks_unlock_settings": luks_unlock_settings,
             "luks_unlock_rules": luks_unlock_rules,
             "luks_unlock_probe_entry": luks_unlock_probe_entry,
+            "luks_unlock_modules": luks_unlock_modules,
+            "luks_unlock_version": luks_unlock_version,
         }

@@ -40,6 +40,16 @@ def test_failed_update_inside_lock_writes_nothing(tmp_path):
         assert data["lost"] == {}
 
 
+def test_state_that_vanishes_after_it_was_opened_is_damaged(tmp_path, monkeypatch):
+    path = tmp_path / "state.json"
+    state.init(path)
+    monkeypatch.setattr(
+        state.fcntl, "flock", lambda *_args: path.unlink(missing_ok=True)
+    )
+    with pytest.raises(state.DamageError, match="unreadable"), state.locked(path):
+        pass
+
+
 def mark_all(path, servers):
     with state.locked(path) as data:
         for server in servers:
@@ -50,10 +60,19 @@ def test_a_write_that_breaks_off_keeps_the_old_state(tmp_path):
     path = tmp_path / "state.json"
     state.init(path)
     mark_all(path, ["alpha"])
-    with disk.full_at(512), pytest.raises(OSError, match="too large"):
+    with disk.full_at(512), pytest.raises(state.DamageError, match="too large"):
         mark_all(path, [f"server-{number}" for number in range(100)])
     with state.locked(path) as data:
         assert set(data["lost"]) == {"alpha"}
+
+
+def test_boot_id_that_an_older_version_noted_alone_is_no_damage(tmp_path):
+    path = tmp_path / "state.json"
+    state.init(path)
+    with state.locked(path) as data:
+        data["clear"]["gone"] = "0f5f1e7c-7a0c-4e0f-9c39-1f0f3a1d2c3b"
+    with state.locked(path) as data:
+        assert "gone" in data["clear"]
 
 
 def test_a_waiting_writer_sees_the_change_it_waited_for(tmp_path):

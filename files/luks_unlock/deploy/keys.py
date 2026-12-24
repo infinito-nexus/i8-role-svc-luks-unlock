@@ -1,49 +1,14 @@
 import shutil
-from dataclasses import dataclass
 from pathlib import Path
 
+from luks_unlock import storage
 from luks_unlock.deploy import keygen, wireguard
+from luks_unlock.deploy.layout import TRANSPORT_FILES, WATCHER_FILES, Layout
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.settings import Server, Settings
 
 Runner = keygen.Runner
-WATCHER_FILES = {
-    "wireguard": "peers/{server}/watcher.pub",
-    "tor": "tor/{server}/watcher.auth",
-}
-
-
-@dataclass(frozen=True)
-class Layout:
-    keys: Path
-    public: Path
-
-    def tang(self, server: str) -> Path:
-        return self.keys / "tang" / server
-
-    def transport(self, server: str) -> Path:
-        return self.keys / "transport" / server
-
-    def watcher(self, server: str, transport: str) -> Path:
-        return self.public / WATCHER_FILES[transport].format(server=server)
-
-    def held(self, server: str) -> list[Path]:
-        folders = (
-            self.tang(server),
-            self.transport(server),
-            self.public / "peers" / server,
-            self.public / "tor" / server,
-        )
-        return [folder for folder in folders if folder.exists()]
-
-    def host_key(self) -> Path:
-        return self.keys / "wireguard" / "private.key.cred"
-
-    def host_public(self) -> Path:
-        return self.public / "wireguard" / "public.key"
-
-    def revoked(self, server: str) -> Path:
-        return self.public / "revoked" / server
+CREDENTIALS = {"wireguard": "wireguard.key", "tor": "client_auth.key"}
 
 
 def _read(path: Path) -> str:
@@ -61,22 +26,30 @@ def _revoke(layout: Layout, server: str) -> None:
 
 
 def _cut(peers: list[str], runner: Runner) -> None:
+    if not peers:
+        return
     running = runner(["wg", "show", "interfaces"], b"").decode().split()
     if wireguard.INTERFACE in running:
         for key in peers:
             runner(["wg", "set", wireguard.INTERFACE, "peer", key, "remove"], b"")
 
 
+def _delete(folders: list[Path]) -> list[Path]:
+    for folder in folders:
+        shutil.rmtree(folder)
+    return folders
+
+
 def kill_switch(layout: Layout, lost: set[str], runner: Runner) -> list[Path]:
-    removed, peers = [], []
-    for server in sorted(lost):
+    removed, halves = [], []
+    known = sorted(lost & {path.name for path in layout.known()})
+    for server in known:
+        removed += _delete(layout.private(server))
+        halves += layout.halves(server)
+    _cut([_read(path) for half in halves for path in half.glob("*.pub")], runner)
+    for server in known:
         _revoke(layout, server)
-        for directory in layout.held(server):
-            peers += map(_read, directory.glob("*.pub"))
-            shutil.rmtree(directory)
-            removed.append(directory)
-    if peers:
-        _cut(peers, runner)
+        removed += _delete(layout.halves(server))
     return removed
 
 
@@ -91,37 +64,70 @@ def with_key(host: str, tpm2: bool, device: Path) -> str:
     return "host+tpm2"
 
 
+def _noted(*notes: Path) -> str:
+    found = [_read(note) for note in notes if note.exists()]
+    return found[0] if found else "host"
+
+
+def _note_seal(layout: Layout, key: str) -> None:
+    storage.save(layout.seal(), f"{key}\n".encode(), storage.PRIVATE)
+
+
+def _sealed(layout: Layout) -> bool:
+    return any(layout.keys.rglob("*.cred"))
+
+
 def _check_seal(layout: Layout, key: str) -> None:
-    note = layout.public / "sealed-with"
-    if layout.host_key().exists():
-        found = _read(note) if note.exists() else "host"
-        if found != key:
-            raise LuksUnlockError(
-                f"The keys in {layout.keys} count as sealed with {found}, but "
-                f"tang.tpm2 now asks for {key}. Set tang.tpm2 back, or delete that "
-                "folder: the next deploy then makes new keys, and every disk has to "
-                "be bound again."
-            )
-    keygen.write_public(note, key)
+    found = _noted(layout.seal(), layout.published_seal())
+    if found != key and _sealed(layout):
+        _note_seal(layout, found)
+        raise LuksUnlockError(
+            f"The keys in {layout.keys} count as sealed with {found}, but "
+            f"tang.tpm2 now asks for {key}. Set tang.tpm2 back: these keys stay "
+            "good. For new keys move that folder away and deploy again; every disk "
+            "loses its binding then, opens with its passphrase only and has to be "
+            "bound again."
+        )
+
+
+def _forget_halves(layout: Layout, runner: Runner) -> None:
+    halves = layout.published("*")
+    _cut([_read(path) for path in halves if path.suffix == ".pub"], runner)
+    for path in (*halves, layout.host_public()):
+        path.unlink(missing_ok=True)
+
+
+def _take_seal(layout: Layout, key: str, runner: Runner) -> None:
+    _check_seal(layout, key)
+    if _noted(layout.published_seal()) != key and not _sealed(layout):
+        _forget_halves(layout, runner)
+    layout.keys.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _note_seal(layout, key)
+    keygen.write_public(layout.published_seal(), key)
+
+
+def _check_tang(layout: Layout, servers: list[str]) -> None:
+    wanted, broken = len(keygen.TANG_ALGORITHMS), []
+    for name in servers:
+        found = len(list(layout.tang(name).glob("*.jwk.cred")))
+        known = layout.published(name) or layout.transport(name).exists()
+        if found < wanted and (found or known):
+            broken.append(name)
+    if broken:
+        raise LuksUnlockError(
+            f"{layout.keys / 'tang'} lacks Tang keys of {', '.join(broken)} that no "
+            "kill switch took. Restore the folders of these servers and no others: "
+            "every disk of theirs is bound to these keys. When they are gone for good, "
+            "set lost for these servers and deploy, then unset it and deploy again. "
+            "That makes new keys, and every disk has to be bound again."
+        )
 
 
 def _transport_keys(layout: Layout, server: Server, key: str, runner: Runner) -> None:
-    directory = layout.transport(server.name)
-    if server.transport == "wireguard":
-        target = directory / "wireguard.key.cred"
-        if not target.exists():
-            private, public = keygen.wireguard_pair(runner)
-            path = layout.public / "peers" / server.name / "transport.pub"
-            keygen.write_public(path, public)
-            keygen.encrypt(runner, key, "wireguard.key", private, target)
-        return
-    target = directory / "client_auth.key.cred"
-    if not target.exists():
-        private, public = keygen.x25519_pair(runner)
-        keygen.write_public(
-            layout.public / "tor" / server.name / "transport.auth", public
-        )
-        keygen.encrypt(runner, key, "client_auth.key", private, target)
+    target = layout.transport(server.name) / f"{CREDENTIALS[server.transport]}.cred"
+    published = TRANSPORT_FILES[server.transport].format(server=server.name)
+    public = layout.public / published
+    keygen.ensure_pair(runner, server.transport, key, target, public)
 
 
 def _shut_watcher(layout: Layout, server: Server, runner: Runner) -> None:
@@ -133,23 +139,10 @@ def _shut_watcher(layout: Layout, server: Server, runner: Runner) -> None:
         keygen.write_public(target, public)
 
 
-def _host_key(layout: Layout, key: str, runner: Runner) -> None:
-    if not layout.host_key().exists():
-        private, public = keygen.wireguard_pair(runner)
-        keygen.write_public(layout.host_public(), public)
-        keygen.encrypt(runner, key, "private.key", private, layout.host_key())
-
-
 def _tang_keys(layout: Layout, server: str, key: str, runner: Runner) -> None:
     directory = layout.tang(server)
-    found, wanted = len(list(directory.glob("*.jwk.cred"))), len(keygen.TANG_ALGORITHMS)
-    if not found:
+    if not any(directory.glob("*.jwk.cred")):
         keygen.tang_keys(runner, key, directory)
-    elif found < wanted:
-        raise LuksUnlockError(
-            f"{directory} holds {found} of {wanted} Tang keys of {server}. Restore the "
-            "missing file; delete the folder only when no disk is bound to it."
-        )
 
 
 def deploy(
@@ -157,9 +150,13 @@ def deploy(
 ) -> list[Path]:
     removed = kill_switch(layout, lost, runner)
     key = with_key(settings.tang.host, settings.tang.tpm2, device)
-    _check_seal(layout, key)
-    _host_key(layout, key, runner)
-    for name in sorted(set(settings.servers) - lost):
+    active = sorted(set(settings.servers) - lost)
+    _take_seal(layout, key, runner)
+    _check_tang(layout, active)
+    keygen.ensure_pair(
+        runner, "wireguard", key, layout.host_key(), layout.host_public()
+    )
+    for name in active:
         _tang_keys(layout, name, key, runner)
         _transport_keys(layout, settings.servers[name], key, runner)
         _shut_watcher(layout, settings.servers[name], runner)

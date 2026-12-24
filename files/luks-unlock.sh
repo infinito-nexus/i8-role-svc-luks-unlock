@@ -1,5 +1,5 @@
 #!/bin/sh
 set -eu
-PYTHONPATH=/usr/lib/luks-unlock
+PYTHONPATH="$(readlink --canonicalize-existing /usr/lib/luks-unlock/current)"
 export PYTHONPATH
 exec python3 -P -s -m luks_unlock.cli "$@"

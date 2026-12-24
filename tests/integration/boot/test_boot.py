@@ -15,13 +15,14 @@ from tests.integration.units import examples
 HERE = Path(__file__).parent
 CREDENTIAL = re.compile(r"^LoadCredentialEncrypted=.*\n", re.MULTILINE)
 RUN_LIMIT = re.compile(r"\bRuntimeMaxSec=\d+")
+START_LIMIT = re.compile(r"\bTimeoutStartSec=\d+")
 
 
 def key_host(raw, lab):
     paths = {
         "LUKS_UNLOCK_ETC_DIR": "/lab/etc",
         "LUKS_UNLOCK_STATE_DIR": "/lab/state",
-        "LUKS_UNLOCK_CLI": "/lab/lib/luks-unlock.sh",
+        "LUKS_UNLOCK_CLI": "/lab/lib/current/luks-unlock.sh",
         "LUKS_UNLOCK_WG_UP": "/lab/wg_fake.sh",
         "LUKS_UNLOCK_TOR_USER": "nobody",
     }
@@ -32,8 +33,8 @@ def key_host(raw, lab):
     (lab / "etc" / "settings.json").write_text(json.dumps(raw))
     state.init(lab / "state" / "state.json")
     shutil.copy(HERE / "wg_fake.sh", lab)
-    shutil.copytree(REPO / "files", lab / "lib")
-    (lab / "lib" / "luks-unlock.sh").chmod(0o755)
+    shutil.copytree(REPO / "files", lab / "lib" / "current")
+    (lab / "lib" / "current" / "luks-unlock.sh").chmod(0o755)
     del files["luks-unlock-tor.service"]
     return {name: CREDENTIAL.sub("", text) for name, text in files.items()}
 
@@ -82,6 +83,17 @@ def test_watcher_that_ends_at_every_start_raises_an_alarm(boot, raw, tmp_path):
     alarm = "[Service]\nType=oneshot\nExecStart=/usr/bin/echo %i\n"
     files[f"{raw['alarm_target']}.service"] = alarm
     assert boot(files, "failing.sh") == [watcher, "luks-unlock-watcher.socket"]
+
+
+def test_tick_that_hangs_ends_and_gives_the_state_file_free_again(boot, raw, tmp_path):
+    files = key_host(raw, tmp_path)
+    tick = "luks-unlock-tick.service"
+    files[tick] = START_LIMIT.sub("TimeoutStartSec=6", files[tick])
+    hangs = "#!/bin/sh\nexec flock /lab/state/state.json sleep infinity\n"
+    (tmp_path / "hangs.sh").write_text(hangs)
+    (tmp_path / "hangs.sh").chmod(0o755)
+    files[tick] = re.sub(r"ExecStart=.*", "ExecStart=/lab/hangs.sh", files[tick])
+    assert boot(files, "hanging.sh") == ["held", "timeout", "free"]
 
 
 def test_tunnel_comes_up_behind_its_rules_when_the_name_server_answers_late(

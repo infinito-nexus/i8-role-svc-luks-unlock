@@ -14,7 +14,7 @@
 
 - name: "🔍 Find the program files of the watcher"
   ansible.builtin.find:
-    paths: "{{ LUKS_UNLOCK_LIB_DIR }}"
+    paths: "{{ LUKS_UNLOCK_CURRENT }}"
     patterns: "*.py"
     recurse: true
   register: luks_unlock_program

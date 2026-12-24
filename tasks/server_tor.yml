@@ -45,7 +45,8 @@
       - "{{ luks_unlock_watcher_onion.stdout }}"
       - --out
       - "{{ [LUKS_UNLOCK_TOR_AUTH_DIR, 'watcher.auth_private'] | path_join }}"
-  changed_when: true
+  register: luks_unlock_watcher_auth
+  changed_when: luks_unlock_watcher_auth.stdout == 'changed'
 
 - name: "🔒 Hand the authorization file to {{ LUKS_UNLOCK_TOR_USER }}"
   ansible.builtin.file:

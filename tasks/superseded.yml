@@ -1,0 +1,22 @@
+---
+- name: "🔍 Find the folders of the luks_unlock package"
+  ansible.builtin.find:
+    paths: "{{ LUKS_UNLOCK_LIB_DIR }}"
+    file_type: directory
+    recurse: false
+  register: luks_unlock_versions
+
+- name: "🔍 Look which version the commands use"
+  ansible.builtin.stat:
+    path: "{{ LUKS_UNLOCK_CURRENT }}"
+  register: luks_unlock_in_use
+
+- name: "🧹 Remove the versions that no command uses any more"
+  ansible.builtin.file:
+    path: "{{ folder }}"
+    state: absent
+  loop: >-
+    {{ luks_unlock_versions.files | map(attribute='path')
+       | difference([LUKS_UNLOCK_VERSION_DIR, luks_unlock_in_use.stat.lnk_source]) }}
+  loop_control:
+    loop_var: folder
