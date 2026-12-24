@@ -1,34 +1,9 @@
-from dataclasses import dataclass
-
 from luks_unlock.policy import decision, history, presence, window
+from luks_unlock.policy.outcome import Alarm, Outcome, merge, outcome
 from luks_unlock.settings import Server, Settings
 from luks_unlock.watcher import state
 
-
-@dataclass(frozen=True)
-class Alarm:
-    server: str
-    reason: str
-    at: float
-
-
-@dataclass
-class Outcome:
-    alarms: list[Alarm]
-    opened: list[tuple[str, str]]
-    closed: list[tuple[str, str]]
-
-
-def outcome(alarms: list[Alarm]) -> Outcome:
-    return Outcome(alarms=alarms, opened=[], closed=[])
-
-
-def merge(parts: list[Outcome]) -> Outcome:
-    return Outcome(
-        alarms=[alarm for part in parts for alarm in part.alarms],
-        opened=[item for part in parts for item in part.opened],
-        closed=[item for part in parts for item in part.closed],
-    )
+ANNOUNCE_SECONDS = 60
 
 
 def _history(data: dict, server: str) -> history.History:
@@ -47,26 +22,55 @@ def _close(data: dict, server: str, result: Outcome) -> None:
         result.closed.append((server, path))
 
 
-def counters(settings: Settings, data: dict, server: Server, now: float) -> dict:
+def _moved(data: dict, server: Server, current: window.Window) -> bool:
+    if current.path != decision.RELAY or server.name not in data[state.SITES]:
+        return False
+    opened_at, site = data[state.SITES][server.name]
+    return opened_at == current.opened_at and site != server.site
+
+
+def _usable(data: dict, server: Server, current: window.Window, now: float) -> bool:
+    return window.is_open(current, now) and not _moved(data, server, current)
+
+
+def _covering(
+    data: dict, server: Server, trigger: str, now: float
+) -> window.Window | None:
+    if server.name not in data["windows"]:
+        return None
+    current = window.from_dict(data["windows"][server.name])
+    if not _usable(data, server, current, now):
+        return None
+    unused = current.path == decision.DIRECT and current.first_served_at is None
+    repeated = unused and now - current.opened_at < ANNOUNCE_SECONDS
+    return current if trigger == decision.PRESENCE or repeated else None
+
+
+def counters(
+    settings: Settings,
+    data: dict,
+    server: Server,
+    covering: window.Window | None,
+    now: float,
+) -> dict:
+    opened = _opened(data, server.name)
+    if covering is not None:
+        opened = [at for at in opened if at != covering.opened_at]
     return {
         "lost": server.name in state.lost(settings, data),
-        "windows_today": window.windows_on_day(_opened(data, server.name), now),
+        "windows_today": window.windows_on_day(opened, now),
         "daily_limit": server.daily_limit,
     }
 
 
-def _covered(data: dict, server: str, path: str, now: float) -> bool:
-    if server not in data["windows"]:
-        return False
-    current = window.from_dict(data["windows"][server])
-    used = path == decision.DIRECT and current.first_served_at is not None
-    return window.is_open(current, now) and not used
-
-
 def open_window(
-    data: dict, server: Server, verdict: decision.Decision, now: float
+    data: dict,
+    server: Server,
+    verdict: decision.Decision,
+    covering: window.Window | None,
+    now: float,
 ) -> Outcome:
-    if verdict.path is not None and _covered(data, server.name, verdict.path, now):
+    if verdict.path is not None and covering is not None:
         return outcome([])
     result = outcome([Alarm(server.name, verdict.reason, now)] if verdict.alarm else [])
     if verdict.path is None:
@@ -81,6 +85,7 @@ def open_window(
         server.name, verdict.path, now, window_seconds, grace_seconds, None
     )
     data["windows"][server.name] = window.to_dict(opened)
+    data[state.SITES][server.name] = [now, server.site]
     data["opened"][server.name] = [*_opened(data, server.name), now]
     result.opened.append((server.name, verdict.path))
     return result
@@ -88,6 +93,7 @@ def open_window(
 
 def on_reboot(settings: Settings, data: dict, server: str, now: float) -> Outcome:
     entry = settings.servers[server]
+    covering = _covering(data, entry, decision.ANNOUNCE, now)
     verdict = decision.decide(
         decision.Facts(
             trigger=decision.ANNOUNCE,
@@ -96,10 +102,10 @@ def on_reboot(settings: Settings, data: dict, server: str, now: float) -> Outcom
             present=False,
             probe_was_down=False,
             endpoint_match=False,
-            **counters(settings, data, entry, now),
+            **counters(settings, data, entry, covering, now),
         )
     )
-    return open_window(data, entry, verdict, now)
+    return open_window(data, entry, verdict, covering, now)
 
 
 def _presence_verdict(
@@ -137,19 +143,21 @@ def on_presence(
             continue
         seen = observed[server.lan_address]
         found = presence.check(server.dropbear_host_key, server.mac, seen)
+        covering = _covering(data, server, decision.PRESENCE, now)
+        was_down = report["probe_was_down"][server.name] or covering is not None
         verdict = decision.decide(
             decision.Facts(
                 trigger=decision.PRESENCE,
                 route_ok=True,
                 server_waiting=found.waiting,
                 present=found.present,
-                probe_was_down=report["probe_was_down"][server.name],
+                probe_was_down=was_down,
                 endpoint_match=endpoint.match,
-                **counters(settings, data, server, now),
+                **counters(settings, data, server, covering, now),
             )
         )
         verdict = _presence_verdict(report["probe"], endpoint, verdict)
-        parts.append(open_window(data, server, verdict, now))
+        parts.append(open_window(data, server, verdict, covering, now))
     return merge(parts)
 
 
@@ -158,6 +166,14 @@ def on_tamper(data: dict, server: str, now: float) -> Outcome:
     data["lost"][server] = {"reason": "tamper report", "at": now}
     _close(data, server, result)
     return result
+
+
+def close_until(data: dict, moment: float) -> None:
+    data["windows"] = {
+        server: entry
+        for server, entry in data["windows"].items()
+        if entry["opened_at"] > moment
+    }
 
 
 def on_failed_update(server: str, payload: dict, now: float) -> Outcome:
@@ -197,11 +213,12 @@ def on_refused(server: str, source: str | None, now: float) -> Outcome:
 
 
 def open_windows(settings: Settings, data: dict, now: float) -> set[str]:
-    lost = state.lost(settings, data)
+    kept = set(settings.servers) - state.lost(settings, data)
     return {
-        server
-        for server, entry in data["windows"].items()
-        if server not in lost and window.is_open(window.from_dict(entry), now)
+        name
+        for name, entry in data["windows"].items()
+        if name in kept
+        and _usable(data, settings.servers[name], window.from_dict(entry), now)
     }
 
 

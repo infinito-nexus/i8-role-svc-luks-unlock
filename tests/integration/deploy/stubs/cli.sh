@@ -15,7 +15,10 @@ case "$command" in
         ;;
     render-peers) echo "all peers but $LOST_SERVERS" >"$last" ;;
     rotate-watcher-key) echo "fresh-public-key" ;;
-    watcher-auth) echo "client key" >"$last" ;;
+    watcher-auth)
+        test ! -e "$last" || echo unchanged
+        echo "client key" >"$last"
+        ;;
     watcher-key) echo "PROBE00000000000000000000000000000000000000=" ;;
     watcher-onion) echo "$last.onion" ;;
 esac

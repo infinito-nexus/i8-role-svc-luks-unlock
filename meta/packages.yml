@@ -6,7 +6,6 @@ luks-unlock-tang:
     - openssl
     - python
     - tang
-    - tor
     - wireguard-tools
   Debian:
     - jose
@@ -14,7 +13,6 @@ luks-unlock-tang:
     - openssl
     - python3
     - tang
-    - tor
     - wireguard-tools
   batch: false
 luks-unlock-probe:
@@ -36,12 +34,16 @@ luks-unlock-server:
     - nftables
     - openssl
     - python
-    - tor
     - wireguard-tools
   Debian:
     - nftables
     - openssl
     - python3
-    - tor
     - wireguard-tools
+  batch: false
+luks-unlock-tor:
+  Archlinux:
+    - tor
+  Debian:
+    - tor
   batch: false

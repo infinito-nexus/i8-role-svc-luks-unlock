@@ -23,9 +23,14 @@ def publish(target: Path) -> None:
     _sync(target.parent)
 
 
-def save(target: Path, content: bytes, mode: int) -> None:
+def write(target: Path, content: bytes, mode: int) -> None:
     scratch(target).unlink(missing_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     with os.fdopen(os.open(scratch(target), flags, mode), "wb") as handle:
         handle.write(content)
+    _sync(scratch(target))
+
+
+def save(target: Path, content: bytes, mode: int) -> None:
+    write(target, content, mode)
     publish(target)

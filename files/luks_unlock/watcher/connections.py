@@ -67,6 +67,12 @@ def evict(selector: selectors.BaseSelector) -> bool:
     return True
 
 
+def _reply(conn: socket.socket, reply: dict) -> None:
+    conn.settimeout(0)
+    with suppress(BlockingIOError, BrokenPipeError, ConnectionResetError):
+        conn.sendall(json.dumps(reply).encode() + b"\n")
+
+
 def answer(
     ctx: dispatch.Context,
     conn: socket.socket,
@@ -75,9 +81,11 @@ def answer(
     runner: Runner,
 ) -> None:
     with conn:
-        reply, outcome = dispatch.handle(ctx, route, line, time.time())
-        with state.locked(ctx.state_path):
-            effects.apply(ctx.settings, outcome, runner)
-        conn.settimeout(READ_TIMEOUT)
-        with suppress(BrokenPipeError, ConnectionResetError):
-            conn.sendall(json.dumps(reply).encode() + b"\n")
+        try:
+            reply, outcome = dispatch.handle(ctx, route, line, time.time())
+            with state.locked(ctx.state_path):
+                effects.change(ctx.settings, outcome, runner)
+        except state.DamageError as exc:
+            _reply(conn, {"ok": False, "error": str(exc)})
+            raise
+        _reply(conn, reply)

@@ -66,3 +66,33 @@ jobs:
       - run: >-
           sudo "$(which python)" -m pytest tests/integration --ignore tests/integration/nft
           -v --no-skips
+
+  machines:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: deploy
+            tests: tests/e2e/deploy tests/e2e/lost
+          - part: window
+            tests: tests/e2e/window tests/e2e/unlock tests/e2e/written
+    steps:
+      - *checkout
+      - *python
+      - run: sudo tests/e2e/prepare-runner.sh --throwaway
+      - run: pip install pytest ansible-core bcrypt
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/images
+          key: images-${{ hashFiles('tests/e2e/lab/pins.py') }}
+      - run: >-
+          timeout --foreground --signal=INT 20m python -m pytest ${{ matrix.tests }}
+          -v --tb=short --machines kvm --images ~/images --logs ~/machine-logs
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: machine-logs-${{ matrix.part }}
+          path: ~/machine-logs
+          retention-days: 7

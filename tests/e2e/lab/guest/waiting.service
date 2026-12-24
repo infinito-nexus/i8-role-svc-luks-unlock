@@ -1,0 +1,11 @@
+[Unit]
+Description=Answer on the site LAN like the initramfs of a locked server
+ConditionPathExists=/etc/lab-locked
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/sbin/dropbear -F -E -s -g -p 22 -r /etc/lab-dropbear
+
+[Install]
+WantedBy=multi-user.target

@@ -25,6 +25,15 @@ def test_wireguard_credential_holds_the_key_of_the_published_half(layout):
     assert runner.run(["wg", "pubkey"], private) == public.read_bytes()
 
 
+def test_public_half_that_is_missing_is_read_from_the_credential(raw, layout):
+    halves = [layout.host_public(), *layout.published("*")]
+    before = [path.read_bytes() for path in halves]
+    for path in halves:
+        path.unlink()
+    keys.deploy(layout, settings_module.parse(raw), set(), Path("/no/tpm"), runner.run)
+    assert [path.read_bytes() for path in halves] == before
+
+
 def test_tor_credential_has_the_form_of_a_client_key(layout):
     private = secret(layout.transport("beta") / "client_auth.key.cred")
     assert private.startswith(b"descriptor:x25519:")

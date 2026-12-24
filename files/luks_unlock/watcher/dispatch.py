@@ -1,12 +1,13 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from luks_unlock import fields
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.policy import presence
 from luks_unlock.settings import Settings
-from luks_unlock.watcher import channel, events, outage, protocol, state
+from luks_unlock.watcher import channel, events, notes, outage, protocol, state
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,8 @@ class Context:
     state_path: Path
     resolve: Callable[[str], set[str]]
     endpoint_of: Callable[[str], str]
+    tell: Callable[[list[events.Alarm]], None]
+    close: Callable[[list[tuple[str, str]]], None]
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,7 @@ class Call:
 
 
 DIGEST = "transport_config_sha256"
+TAMPER = "tamper"
 
 
 def _digest_anomaly(call: Call) -> list[events.Alarm]:
@@ -79,16 +83,47 @@ def _presence(call: Call) -> events.Outcome:
 
 HANDLERS: dict[str, Callable[[Call], events.Outcome]] = {
     "reboot": _reboot,
-    "tamper": _tamper,
+    TAMPER: _tamper,
     "failed-update": _failed,
     "confirm": _confirm,
     "presence": _presence,
 }
 
 
-def _refusal(name: str, reason: str, now: float) -> tuple[dict, events.Outcome]:
-    alarms = [events.Alarm(name, reason, now)]
-    return {"ok": False, "error": reason}, events.outcome(alarms)
+def _refusal(
+    ctx: Context, name: str, reason: str, now: float
+) -> tuple[dict, events.Outcome]:
+    result = events.outcome([events.Alarm(name, reason, now)])
+    ctx.tell(result.alarms)
+    return {"ok": False, "error": reason}, result
+
+
+def _close(ctx: Context, results: list[events.Outcome]) -> None:
+    for result in results:
+        ctx.close(result.closed)
+
+
+def _announce(ctx: Context, results: list[events.Outcome]) -> None:
+    _close(ctx, results)
+    for result in results:
+        ctx.tell(result.alarms)
+
+
+def _event(
+    ctx: Context, kind: str, sender: str, payload: dict, now: float
+) -> events.Outcome:
+    notes.recover(ctx.state_path, ctx.tell)
+    lost = kind == TAMPER
+    if lost:
+        notes.tampered(ctx.state_path, sender)
+    results: list[events.Outcome] = []
+    act = partial(_close if lost else _announce, ctx, results)
+    with state.locked_until(ctx.state_path, act) as data:
+        results.append(HANDLERS[kind](Call(ctx, data, sender, payload, now)))
+    if lost:
+        ctx.tell(results[0].alarms)
+        notes.settled(ctx.state_path, sender)
+    return results[0]
 
 
 def handle(
@@ -98,13 +133,19 @@ def handle(
     try:
         kind, payload = protocol.decode(line)
     except LuksUnlockError as exc:
-        return _refusal(origin, f"malformed message via {origin}: {exc}", now)
+        return _refusal(ctx, origin, f"malformed message via {origin}: {exc}", now)
     verdict = channel.authenticate(ctx.table, route, kind)
     if not verdict.accepted or verdict.sender is None:
-        return _refusal(origin, verdict.reason, now)
+        return _refusal(ctx, origin, verdict.reason, now)
     try:
-        with state.locked(ctx.state_path) as data:
-            result = HANDLERS[kind](Call(ctx, data, verdict.sender, payload, now))
+        return {"ok": True}, _event(ctx, kind, verdict.sender, payload, now)
+    except state.DamageError as exc:
+        if kind == TAMPER:
+            notes.tampered(ctx.state_path, verdict.sender)
+            reason = f"tamper report, lost mark pending: {exc}"
+            _refusal(ctx, verdict.sender, reason, now)
+        elif kind not in channel.PROBE_KINDS:
+            _refusal(ctx, verdict.sender, f"{kind} rejected: {exc}", now)
+        raise
     except LuksUnlockError as exc:
-        return _refusal(verdict.sender, f"{kind} rejected: {exc}", now)
-    return {"ok": True}, result
+        return _refusal(ctx, verdict.sender, f"{kind} rejected: {exc}", now)

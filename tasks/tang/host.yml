@@ -23,11 +23,7 @@
 
 - name: "📄 Create the role-owned state file once"
   ansible.builtin.command:
-    argv:
-      - "{{ LUKS_UNLOCK_CLI }}"
-      - init-state
-      - --state
-      - "{{ LUKS_UNLOCK_STATE_FILE }}"
+    argv: "{{ [LUKS_UNLOCK_CLI, 'init-state'] + LUKS_UNLOCK_PATHS_ARGV }}"
   register: luks_unlock_init_state
   changed_when: luks_unlock_init_state.stdout == 'created'
 
@@ -83,7 +79,8 @@
       - "{{ LUKS_UNLOCK_PUBLIC_DIR }}"
       - --out
       - "{{ LUKS_UNLOCK_WG_PEERS }}"
-  changed_when: true
+  register: luks_unlock_peers
+  changed_when: luks_unlock_peers.stdout == 'changed'
 
 - name: "🔗 Bring the Tang host's WireGuard interface up"
   ansible.builtin.include_tasks: wireguard.yml

@@ -64,7 +64,7 @@ def test_reloaded_rules_close_everything_until_the_reconcile(
 ):
     path = tmp_path / "state.json"
     save_window(path)
-    ctx = dispatch.Context(settings, {}, path, lambda _: set(), str)
+    ctx = dispatch.Context(settings, {}, path, lambda _: set(), str, list, list)
     daemon.reconcile(ctx, lab.run)
     assert listed(lab) == {ALPHA_DIRECT}
     lab.run(["nft", "--file", str(rules)], b"")

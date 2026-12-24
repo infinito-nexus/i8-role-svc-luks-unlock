@@ -31,13 +31,13 @@ def tunnel(deploy):
 def test_second_deploy_leaves_firewall_and_watcher_alone(deploy):
     deploy.write("systemd/luks-unlock-wg.service")
     deploy.write("etc/settings.json", "old")
-    deploy.write("lib/luks_unlock/cli.py", "old")
+    deploy.write("lib/current/luks_unlock/cli.py", "old")
     watching = {"watcher.socket", "watcher.service", "tick.timer"}
     assert firewall(deploy) == {"reload luks-unlock-firewall.service"}
     assert services(deploy) == {f"restart luks-unlock-{unit}" for unit in watching}
-    deploy.write("lib/luks_unlock/__pycache__/cli.cpython-313.pyc")
+    deploy.write("lib/current/luks_unlock/__pycache__/cli.cpython-313.pyc")
     assert firewall(deploy) | services(deploy) == set()
-    deploy.write("lib/luks_unlock/cli.py", "new")
+    deploy.write("lib/current/luks_unlock/cli.py", "new")
     assert services(deploy) == {"restart luks-unlock-watcher.service"}
     deploy.raw["servers"]["beta"]["tang_port"] = 7503
     assert firewall(deploy) == {"reload luks-unlock-firewall.service"}

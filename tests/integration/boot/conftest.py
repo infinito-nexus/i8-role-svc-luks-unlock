@@ -17,7 +17,7 @@ def boot(needs, tmp_path):
         report = (HERE / "report.service").read_text()
         units = unitfiles.write({**files, "report.service": report}, tmp_path / "units")
         unitfiles.enable(units, Path("/lab/units"))
-        shutil.copy(HERE / script, tmp_path / "script.sh")
+        shutil.copy(HERE / "scripts" / script, tmp_path / "script.sh")
         subprocess.run(
             ["unshare", "--mount", str(HERE / "boot.sh"), str(tmp_path)], check=False
         )

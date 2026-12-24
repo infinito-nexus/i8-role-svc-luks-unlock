@@ -13,6 +13,15 @@ def test_tor_server_sends_to_the_onion_that_the_key_host_names(deploy):
     assert target(deploy)["host"] == "beta.onion"
 
 
+def test_second_deploy_of_a_tor_server_changes_nothing(deploy):
+    changes = []
+    for _ in range(2):
+        deploy.run("beta", "server_tor.yml", LUKS_UNLOCK_TOR_USER="daemon")
+        changes.append(deploy.changes)
+    assert changes[0]
+    assert changes[1] == 0
+
+
 def test_folder_around_the_socket_of_the_tor_client_is_closed_to_others(deploy):
     deploy.run("beta", "server_tor.yml")
     folder = Path(target(deploy)["socks"]).parent

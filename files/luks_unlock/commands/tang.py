@@ -1,13 +1,22 @@
 import argparse
 import json
 import time
+from functools import partial
 from pathlib import Path
 
 from luks_unlock import runner
 from luks_unlock import settings as settings_module
 from luks_unlock.deploy import export, keys, wireguard
 from luks_unlock.errors import LuksUnlockError
-from luks_unlock.watcher import channel, daemon, dispatch, effects, events, state
+from luks_unlock.watcher import (
+    channel,
+    daemon,
+    dispatch,
+    effects,
+    events,
+    notes,
+    state,
+)
 
 RULES = "nftables.conf"
 
@@ -22,8 +31,31 @@ def _lost_now(args: argparse.Namespace) -> tuple[settings_module.Settings, set[s
         return loaded, state.lost(loaded, data)
 
 
+def _take_without_the_state(
+    args: argparse.Namespace, loaded: settings_module.Settings
+) -> None:
+    marks = state.marked(args.state) | notes.pending(args.state)
+    keys.kill_switch(_layout(args), state.flagged(loaded) | marks, runner.run)
+
+
 def init_state(args: argparse.Namespace) -> None:
-    print("created" if state.init(args.state) else "kept")
+    if not args.state.exists() and _layout(args).known():
+        _take_without_the_state(args, settings_module.load(args.settings))
+        raise LuksUnlockError(
+            f"State file {args.state} is gone, and with it every lost mark of a tamper "
+            "report, but this host still knows servers. Put the file back from a "
+            "backup, and set lost for every server that was reported since. When there "
+            "is none, set lost for every server that was ever reported and deploy: "
+            "that takes their keys and stops here once more. Then run "
+            f"`luks-unlock new-state --state {args.state}` and deploy again."
+        )
+    new_state(args)
+
+
+def new_state(args: argparse.Namespace) -> None:
+    created = state.init(args.state)
+    notes.prepare(args.state)
+    print("created" if created else "kept")
 
 
 def lost(args: argparse.Namespace) -> None:
@@ -32,7 +64,13 @@ def lost(args: argparse.Namespace) -> None:
 
 
 def deploy_keys(args: argparse.Namespace) -> None:
-    loaded, found = _lost_now(args)
+    loaded = settings_module.load(args.settings)
+    try:
+        notes.recover(args.state, partial(effects.tell, loaded, runner=runner.run))
+        _, found = _lost_now(args)
+    except state.DamageError:
+        _take_without_the_state(args, loaded)
+        raise
     removed = keys.deploy(_layout(args), loaded, found, args.tpm_device, runner.run)
     print(json.dumps({"lost": sorted(found), "removed": [str(p) for p in removed]}))
 
@@ -53,8 +91,10 @@ def register_watcher(args: argparse.Namespace) -> None:
 
 def render_peers(args: argparse.Namespace) -> None:
     loaded, found = _lost_now(args)
-    text = wireguard.host_peers(loaded, args.public, found)
-    export.write_private(args.out, text.encode())
+    content = wireguard.host_peers(loaded, args.public, found).encode()
+    kept = args.out.exists() and args.out.read_bytes() == content
+    export.write_private(args.out, content)
+    print("unchanged" if kept else "changed")
 
 
 def export_configs(args: argparse.Namespace) -> None:
@@ -79,14 +119,18 @@ def _close_expired(loaded: settings_module.Settings, path: Path) -> None:
 
 
 def tick(args: argparse.Namespace) -> None:
+    begun = time.time()
     loaded = settings_module.load(args.settings)
     effects.restore_rules(loaded, args.settings.with_name(RULES), runner.run)
     try:
+        notes.recover(args.state, partial(effects.tell, loaded, runner=runner.run))
         _close_expired(loaded, args.state)
+        notes.hold(loaded, runner.run)
     except LuksUnlockError as exc:
-        effects.prune(loaded, set(), runner.run)
-        effects.host_alarm(loaded, f"every window closed: {exc}", runner.run)
+        notes.shut(loaded, exc, begun, runner.run)
+        notes.ticked()
         raise
+    notes.ticked()
 
 
 def watch(args: argparse.Namespace) -> None:
@@ -97,13 +141,16 @@ def watch(args: argparse.Namespace) -> None:
         state_path=args.state,
         resolve=daemon.resolve,
         endpoint_of=daemon.endpoint_lookup(loaded, runner.run),
+        tell=partial(effects.tell, loaded, runner=runner.run),
+        close=partial(effects.close, loaded, runner=runner.run),
     )
     daemon.run(ctx, runner.run)
 
 
 KEYS = ("settings", "state", "keys", "public")
 COMMANDS = {
-    "init-state": (init_state, ("state",)),
+    "init-state": (init_state, KEYS),
+    "new-state": (new_state, ("state",)),
     "lost": (lost, ("settings", "state")),
     "deploy-keys": (deploy_keys, (*KEYS, "tpm-device")),
     "clear-lost": (clear_lost, (*KEYS, "server")),

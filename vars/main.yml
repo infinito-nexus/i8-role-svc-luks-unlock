@@ -4,6 +4,9 @@ application_id: "svc-luks-unlock"
 LUKS_UNLOCK_SETTINGS_RAW: "{{ lookup('config', application_id, 'services.luks-unlock') }}"
 
 LUKS_UNLOCK_LIB_DIR: "/usr/lib/luks-unlock"
+LUKS_UNLOCK_VERSION: "{{ 'luks_unlock' | luks_unlock_version }}"
+LUKS_UNLOCK_VERSION_DIR: "{{ [LUKS_UNLOCK_LIB_DIR, LUKS_UNLOCK_VERSION] | path_join }}"
+LUKS_UNLOCK_CURRENT: "{{ [LUKS_UNLOCK_LIB_DIR, 'current'] | path_join }}"
 LUKS_UNLOCK_ETC_DIR: "/etc/luks-unlock"
 LUKS_UNLOCK_STATE_DIR: "/var/lib/luks-unlock"
 LUKS_UNLOCK_KEY_DIR: "{{ [LUKS_UNLOCK_STATE_DIR, 'keys'] | path_join }}"
@@ -64,10 +67,11 @@ LUKS_UNLOCK_TANG_HOST: "{{ luks_unlock_settings.tang.host }}"
 LUKS_UNLOCK_SELF: "{{ luks_unlock_settings.servers[inventory_hostname] }}"
 LUKS_UNLOCK_TANG_PUBLIC_FILE: "{{ LUKS_UNLOCK_HOST_PUBLIC }}"
 LUKS_UNLOCK_ACTIVE_SERVERS: "{{ luks_unlock_settings.servers.keys() | difference(luks_unlock_lost) | sort }}"
-LUKS_UNLOCK_TOR_SERVERS: >-
+LUKS_UNLOCK_ONION_SERVERS: >-
   {{ luks_unlock_settings.servers | dict2items
      | selectattr('value.transport', 'equalto', 'tor')
-     | map(attribute='key') | difference(luks_unlock_lost) | sort }}
+     | map(attribute='key') | list }}
+LUKS_UNLOCK_TOR_SERVERS: "{{ LUKS_UNLOCK_ONION_SERVERS | difference(luks_unlock_lost) | sort }}"
 LUKS_UNLOCK_SITE_SERVERS: >-
   {{ luks_unlock_settings.servers | dict2items
      | selectattr('value.site', 'equalto', inventory_hostname)

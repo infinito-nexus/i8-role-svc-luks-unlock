@@ -1,12 +1,14 @@
 import copy
 import hashlib
 import json
+from functools import partial
 from pathlib import Path
 
 import pytest
 from luks_unlock import settings as settings_module
+from luks_unlock.deploy import keygen
 from luks_unlock.errors import LuksUnlockError
-from luks_unlock.watcher import channel, dispatch, state
+from luks_unlock.watcher import channel, dispatch, effects, state
 
 RAW = {
     "tang": {
@@ -64,7 +66,9 @@ RAW = {
 
 
 ADV = b'{"payload": "eyJrZXlzIjpbXX0", "signatures": []}'
+CLIENT_AUTH = keygen.x25519_pair(lambda *_: bytes(48))[0]
 FIXED = {
+    ("systemd-creds", "decrypt", "--name=client_auth.key"): CLIENT_AUTH,
     ("systemd-creds", "decrypt"): b"decrypted-secret\n",
     ("wg", "genkey"): b"PRIVATEKEY=\n",
     ("wg", "pubkey"): b"PUBLICKEY=\n",
@@ -140,7 +144,7 @@ def data():
 
 
 @pytest.fixture
-def ctx(settings, tmp_path):
+def ctx(settings, runner, tmp_path):
     path = tmp_path / "state.json"
     state.init(path)
     return dispatch.Context(
@@ -149,4 +153,6 @@ def ctx(settings, tmp_path):
         state_path=path,
         resolve=lambda _name: set(),
         endpoint_of=lambda _probe: "203.0.113.5",
+        tell=partial(effects.tell, settings, runner=runner),
+        close=partial(effects.close, settings, runner=runner),
     )

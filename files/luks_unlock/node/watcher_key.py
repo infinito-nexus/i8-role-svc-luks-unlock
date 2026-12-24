@@ -24,11 +24,16 @@ def rotate(directory: Path, transport: str, runner: keygen.Runner) -> str:
     return ensure(directory, transport, runner)
 
 
-def tor_auth(directory: Path, onion: str, target: Path) -> None:
+def tor_auth(directory: Path, onion: str, target: Path) -> bool:
     label = onion.strip().lower().removesuffix(".onion")
     private = directory / FILES["tor"][0]
     if not private.exists():
         raise LuksUnlockError(f"Watcher key {private} is missing; run the deploy.")
     secret = private.read_text(encoding="utf-8").strip()
+    content = f"{label}:{secret}\n".encode()
+    own = target.is_file() and not target.is_symlink()
+    if own and target.read_bytes() == content:
+        return False
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    storage.save(target, f"{label}:{secret}\n".encode(), storage.PRIVATE)
+    storage.save(target, content, storage.PRIVATE)
+    return True

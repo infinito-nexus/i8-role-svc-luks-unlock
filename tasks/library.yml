@@ -6,23 +6,42 @@
     luks_unlock_kinds: >-
       {{ (['tang'] if inventory_hostname == LUKS_UNLOCK_TANG_HOST else [])
          + (['probe'] if inventory_hostname in luks_unlock_settings.probes else [])
-         + (['server'] if inventory_hostname in luks_unlock_settings.servers else []) }}
+         + (['server'] if inventory_hostname in luks_unlock_settings.servers else [])
+         + (['tor'] if LUKS_UNLOCK_ONION_SERVERS and inventory_hostname
+            in LUKS_UNLOCK_ONION_SERVERS + [LUKS_UNLOCK_TANG_HOST] else []) }}
 
-- name: "📁 Create {{ LUKS_UNLOCK_LIB_DIR }}"
+- name: "📁 Create the folders of this version of the luks_unlock package"
   ansible.builtin.file:
-    path: "{{ LUKS_UNLOCK_LIB_DIR }}"
+    path: "{{ folder }}"
     state: directory
     owner: root
     group: root
     mode: "0755"
+  loop: >-
+    {{ [LUKS_UNLOCK_LIB_DIR, LUKS_UNLOCK_VERSION_DIR]
+       + ('luks_unlock' | luks_unlock_modules | map('dirname') | unique
+          | map('regex_replace', '^', LUKS_UNLOCK_VERSION_DIR ~ '/') | list) }}
+  loop_control:
+    loop_var: folder
 
-- name: "📄 Copy the luks_unlock package"
+- name: "📄 Copy the modules of the luks_unlock package"
   ansible.builtin.copy:
-    src: luks_unlock
-    dest: "{{ LUKS_UNLOCK_LIB_DIR }}"
+    src: "{{ module }}"
+    dest: "{{ [LUKS_UNLOCK_VERSION_DIR, module] | path_join }}"
     owner: root
     group: root
-    mode: "u=rwX,go=rX"
+    mode: "0644"
+  loop: "{{ 'luks_unlock' | luks_unlock_modules }}"
+  loop_control:
+    loop_var: module
+
+- name: "🔗 Switch to this version in one step"
+  ansible.builtin.file:
+    src: "{{ LUKS_UNLOCK_VERSION }}"
+    path: "{{ LUKS_UNLOCK_CURRENT }}"
+    state: link
+    owner: root
+    group: root
 
 - name: "📄 Install the luks-unlock command and the scripts of the deploy"
   ansible.builtin.copy:

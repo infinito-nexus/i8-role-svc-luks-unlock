@@ -33,7 +33,8 @@ def rotate_watcher_key(args: argparse.Namespace) -> None:
 
 
 def watcher_auth(args: argparse.Namespace) -> None:
-    watcher_key.tor_auth(args.dir, args.onion, args.out)
+    written = watcher_key.tor_auth(args.dir, args.onion, args.out)
+    print("changed" if written else "unchanged")
 
 
 def check_initramfs(args: argparse.Namespace) -> None:

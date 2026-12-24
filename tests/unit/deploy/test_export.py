@@ -6,7 +6,7 @@ from luks_unlock import cli
 from luks_unlock.deploy import export, keys
 from luks_unlock.errors import LuksUnlockError
 
-from tests.unit.conftest import ADV, FakeRunner
+from tests.unit.conftest import ADV, CLIENT_AUTH, FakeRunner
 
 ONION = "a" * 56 + ".onion"
 
@@ -30,7 +30,7 @@ def test_export_writes_private_configs_and_advertisements(settings, data, paths)
     assert stat.S_IMODE(config.stat().st_mode) == 0o600
     assert json.loads(config.read_text())["transport"] == "wireguard"
     tor = json.loads((paths.out / "beta.transport.json").read_text())
-    assert tor["tor"] == {"onion": ONION, "client_auth_key": "decrypted-secret"}
+    assert tor["tor"] == {"onion": ONION, "client_auth_key": CLIENT_AUTH.decode()}
     assert (paths.out / "alpha.adv.jws").read_bytes() == ADV
 
 
