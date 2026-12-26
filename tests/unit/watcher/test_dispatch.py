@@ -31,6 +31,16 @@ def test_reboot_through_watcher_key_opens_direct_window(ctx):
     assert result.opened == [("alpha", "direct")]
 
 
+def test_message_of_a_server_that_changes_nothing_still_leaves_a_line(ctx, capsys):
+    dispatch.handle(ctx, WATCHER, protocol.encode("reboot", {}), NOW)
+    assert "accepted" not in capsys.readouterr().err
+    for kind in ("reboot", "confirm"):
+        dispatch.handle(ctx, WATCHER, protocol.encode(kind, {}), NOW)
+        assert capsys.readouterr().err == f"luks-unlock-accepted: {kind} from alpha\n"
+    presence(ctx, "boot-1", IDLE)
+    assert capsys.readouterr().err == ""
+
+
 def test_reboot_through_transport_key_is_refused_with_alarm(ctx):
     route = channel.Route("wireguard", "10.77.1.10")
     reply, result = dispatch.handle(ctx, route, protocol.encode("reboot", {}), NOW)

@@ -9,6 +9,7 @@ HOST_KEY = re.compile(
     r"(?P<blob>AAAA[A-Za-z0-9+/]+=*)(?!\S)"
 )
 PORT_MAX = 65535
+IPV6 = 6
 MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 
 
@@ -74,6 +75,16 @@ def ipv4(data: dict, key: str, where: str) -> str:
         raise LuksUnlockError(
             f"Key {where}.{key} must be a literal IPv4 address, got {value!r}."
         ) from exc
+
+
+def is_literal_endpoint(value: str) -> bool:
+    host, _, port = value.rpartition(":")
+    bracketed = host.startswith("[") and host.endswith("]")
+    try:
+        address = ipaddress.ip_address(host[1:-1] if bracketed else host)
+    except ValueError:
+        return False
+    return port.isdigit() and bracketed == (address.version == IPV6)
 
 
 def choice(data: dict, key: str, where: str, allowed: tuple[str, ...]) -> str:

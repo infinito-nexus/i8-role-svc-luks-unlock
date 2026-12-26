@@ -190,6 +190,7 @@ def test_new_key_never_stands_beside_the_public_half_of_the_old_one(
         broken.setattr(keygen, "write_public", breaks)
         with pytest.raises(LuksUnlockError, match="power cut"):
             keys.deploy(layout, settings, set(), tmp_path, Sealed())
+    assert not layout.host_public().exists()
     keys.deploy(layout, settings, set(), tmp_path, Sealed())
     private = keygen.decrypt(Sealed(), layout.host_key())
     published = layout.host_public().read_text().strip()

@@ -52,6 +52,24 @@ def test_transport_config_reaches_only_the_tang_address(settings):
     assert "Address = 10.77.1.10/32" in text.splitlines()
 
 
+@pytest.mark.parametrize(
+    "endpoint",
+    ["tang.example.org:51871", "198.51.100.7", "2001:db8::7:51871", "[198.51.100.7]:1"],
+)
+def test_endpoint_an_initramfs_cannot_dial_is_not_exported(raw, endpoint):
+    raw["tang"]["endpoint"] = endpoint
+    settings = settings_module.parse(raw)
+    with pytest.raises(LuksUnlockError, match=r"tang\.endpoint .* of alpha dials"):
+        wireguard.transport_config(settings, "alpha", "PRIV=", "TANG=")
+
+
+def test_ipv6_endpoint_in_brackets_is_exported(raw):
+    raw["tang"]["endpoint"] = "[2001:db8::7]:51871"
+    settings = settings_module.parse(raw)
+    text = wireguard.transport_config(settings, "alpha", "PRIV=", "TANG=")
+    assert "Endpoint = [2001:db8::7]:51871" in text.splitlines()
+
+
 def test_endpoints_map_public_keys_to_addresses():
     text = "AAA=\t203.0.113.5:51820\nBBB=\t(none)\nCCC=\t[2001:db8::1]:51820\n"
     assert wireguard.endpoints(text) == {"AAA=": "203.0.113.5", "CCC=": "2001:db8::1"}

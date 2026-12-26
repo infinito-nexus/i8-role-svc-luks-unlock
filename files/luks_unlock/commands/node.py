@@ -42,7 +42,7 @@ def check_initramfs(args: argparse.Namespace) -> None:
         raise LuksUnlockError(f"--lister must be one of {sorted(LISTERS)}.")
 
     def list_image(image: Path) -> str:
-        return runner.run([*LISTERS[args.lister], str(image)], b"").decode()
+        return runner.run([*LISTERS[args.lister], str(image.resolve())], b"").decode()
 
     initramfs.check(args.image, args.dir, list_image)
     print(f"{args.image} holds no watcher key.")

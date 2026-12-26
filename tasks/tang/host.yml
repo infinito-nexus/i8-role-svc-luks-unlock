@@ -33,7 +33,9 @@
   vars:
     luks_unlock_store_argv: "{{ [LUKS_UNLOCK_CLI, 'deploy-keys'] + LUKS_UNLOCK_PATHS_ARGV }}"
   register: luks_unlock_keys
-  changed_when: (luks_unlock_keys.stdout | from_json).removed | length > 0
+  changed_when: >-
+    luks_unlock_keys.rc == 0
+    and (luks_unlock_keys.stdout | from_json).removed | length > 0
 
 - name: "🔧 Remember which servers are lost"
   ansible.builtin.set_fact:

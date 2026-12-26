@@ -5,7 +5,7 @@ for last; do :; done
 test "$command" != "$BROKEN_COMMAND"
 case "$command" in
     deploy-keys) echo "{\"removed\": [], \"lost\": $LOST_SERVERS}" ;;
-    export) echo '{"changed": []}' ;;
+    export) echo '{"changed": [], "removed": []}' ;;
     register-watcher)
         if [ "$last" = "$REVOKED_KEY" ]; then
             echo "revoked" >&2

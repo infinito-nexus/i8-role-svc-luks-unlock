@@ -7,7 +7,7 @@ FOLDER = "/var/lib/luks-unlock"
 CLEAR = (
     "luks-unlock clear-lost --settings /etc/luks-unlock/settings.json"
     f" --state {FOLDER}/state.json --keys {FOLDER}/keys --public {FOLDER}/public"
-    f" --server {SERVER}"
+    f" --exports {FOLDER}/export --server {SERVER}"
 )
 TIMER = "luks-unlock-tick.timer"
 
@@ -52,6 +52,7 @@ def test_deploy_takes_keys_and_peers_of_the_lost_server(lab):
     done = lab.deploy.run()
     assert done.code == 0, done.errors()
     assert lab.keyhost.run(f"find {FOLDER}/keys -path '*{SERVER}*' -type f") == ""
+    assert lab.keyhost.run(f"find {FOLDER}/export -name '{SERVER}.*'") == ""
     peers = lab.keyhost.run("wg show wg-luks peers").split()
     assert peers == [lab.deploy.raw["probes"]["probe"]["watcher_public_key"]]
     assert f":{TANG_PORT}" not in lab.keyhost.run("ss --listening --numeric --tcp")
