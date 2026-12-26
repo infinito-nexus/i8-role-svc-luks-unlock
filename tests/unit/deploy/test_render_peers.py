@@ -8,7 +8,7 @@ from luks_unlock.watcher import events, state
 
 @pytest.fixture
 def argv(raw, settings, tmp_path, runner):
-    layout = keys.Layout(tmp_path / "keys", tmp_path / "public")
+    layout = keys.Layout(tmp_path / "keys", tmp_path / "public", tmp_path / "exports")
     keys.deploy(layout, settings, set(), tmp_path, runner)
     (tmp_path / "settings").write_text(json.dumps(raw))
     state.init(tmp_path / "state")

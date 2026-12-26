@@ -18,7 +18,7 @@ RAW = {
         "watcher_port": 7400,
         "watcher_max_pending": 2,
         "wireguard_port": 51871,
-        "endpoint": "tang.example.org:51871",
+        "endpoint": "198.51.100.7:51871",
     },
     "alarm_target": "sys-ctl-alm-compose@",
     "servers": {

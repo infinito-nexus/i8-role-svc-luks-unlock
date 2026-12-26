@@ -16,7 +16,7 @@ TOR = "descriptor:x25519:" + "B" * 51 + "A"
 
 @pytest.fixture
 def layout(tmp_path):
-    return keys.Layout(keys=tmp_path / "keys", public=tmp_path / "public")
+    return keys.Layout(tmp_path / "keys", tmp_path / "public", tmp_path / "exports")
 
 
 def with_keys(runner):

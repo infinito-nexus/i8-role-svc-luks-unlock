@@ -52,7 +52,7 @@ LUKS_UNLOCK_INITRAMFS_BY_FAMILY:
     patterns: ["initramfs-*.img"]
   Debian:
     lister: "lsinitramfs"
-    patterns: ["initrd.img-*"]
+    patterns: ["initrd.img-*", "initramfs*"]
 LUKS_UNLOCK_INITRAMFS: "{{ LUKS_UNLOCK_INITRAMFS_BY_FAMILY[ansible_facts['os_family']] }}"
 LUKS_UNLOCK_PATHS_ARGV:
   - --settings
@@ -63,6 +63,8 @@ LUKS_UNLOCK_PATHS_ARGV:
   - "{{ LUKS_UNLOCK_KEY_DIR }}"
   - --public
   - "{{ LUKS_UNLOCK_PUBLIC_DIR }}"
+  - --exports
+  - "{{ LUKS_UNLOCK_EXPORT_DIR }}"
 LUKS_UNLOCK_TANG_HOST: "{{ luks_unlock_settings.tang.host }}"
 LUKS_UNLOCK_SELF: "{{ luks_unlock_settings.servers[inventory_hostname] }}"
 LUKS_UNLOCK_TANG_PUBLIC_FILE: "{{ LUKS_UNLOCK_HOST_PUBLIC }}"

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from luks_unlock import fields
 from luks_unlock.deploy import keygen
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.settings import ROOT, Probe, Settings
@@ -63,6 +64,12 @@ def tang_peer(settings: Settings, tang_public_key: str) -> str:
 def transport_config(
     settings: Settings, server: str, private_key: str, tang_public_key: str
 ) -> str:
+    if not fields.is_literal_endpoint(settings.tang.endpoint):
+        raise LuksUnlockError(
+            f"Inventory key {ROOT}.tang.endpoint is {settings.tang.endpoint!r}, but "
+            f"the initramfs of {server} dials it over WireGuard and asks no name "
+            "server. Give an IP address with a port, IPv6 as [address]:port."
+        )
     address = settings.servers[server].transport_address
     interface = f"[Interface]\nPrivateKey = {private_key}\nAddress = {address}/32\n"
     return f"{interface}\n{tang_peer(settings, tang_public_key)}"

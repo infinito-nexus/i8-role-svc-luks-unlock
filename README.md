@@ -17,7 +17,7 @@ and has no default: a missing key fails the deploy and names the key.
 
 | Key | Meaning |
 |---|---|
-| `tang.host`, `tang.tpm2`, `tang.address`, `tang.watcher_port`, `tang.watcher_max_pending`, `tang.wireguard_port`, `tang.endpoint` | Tang host, whether it has a TPM2, its WireGuard address, the watcher channel port, how many connections the watcher holds open while they send (at least 2; when all are taken, it closes the oldest one of the sender that holds the most, or waits when everyone holds one), the `wg-luks` listen port and the public `host:port` peers dial |
+| `tang.host`, `tang.tpm2`, `tang.address`, `tang.watcher_port`, `tang.watcher_max_pending`, `tang.wireguard_port`, `tang.endpoint` | Tang host, whether it has a TPM2, its WireGuard address, the watcher channel port, how many connections the watcher holds open while they send (at least 2; when all are taken, it closes the oldest one of the sender that holds the most, or waits when everyone holds one), the `wg-luks` listen port and the public `host:port` peers dial (with a server that uses `wireguard` a literal IP address, because its initramfs asks no name server) |
 | `alarm_target` | Template unit prefix ending in `@` (e.g. `sys-ctl-alm-compose@`); every alarm is also a journal line |
 | `servers.<name>` | `lost`, `transport` (`wireguard` or `tor`), `site`, `lan_address`, `mac`, `dropbear_host_key`, `tang_port`, `window_minutes`, `grace_minutes`, `retry_seconds`, `daily_limit`, and with WireGuard also `wireguard.{transport_address,watcher_address}` |
 | `probes.<name>` | `endpoint` (public IP or pinned DDNS name), `tunnel_address`, `relay_address`, `watcher_public_key`, `boot_grace_minutes` (probe uptime before a running server counts as seen) |
@@ -149,15 +149,16 @@ systemctl restart luks-unlock-watcher.service
 
 A server is lost while its inventory `lost` flag is set or the watcher wrote
 a lost mark after a tamper report. The next deploy starts with its Tang keys: it
-deletes them, so the old binding cannot be recovered, and takes the server out
-of the running tunnel. Its peers and client keys go later in the same deploy. To
-clear a mark after unsetting the flag:
+deletes them together with the files exported for this server, so the old binding
+cannot be recovered, and takes the server out of the running tunnel. Its peers
+and client keys go later in the same deploy. To clear a mark after unsetting the
+flag:
 
 ```sh
 luks-unlock clear-lost --settings /etc/luks-unlock/settings.json \
   --state /var/lib/luks-unlock/state.json \
   --keys /var/lib/luks-unlock/keys --public /var/lib/luks-unlock/public \
-  --server <name>
+  --exports /var/lib/luks-unlock/export --server <name>
 ```
 
 The command refuses while the inventory flag is still set, and until a deploy

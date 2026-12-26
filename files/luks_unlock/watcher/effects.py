@@ -10,12 +10,14 @@ from luks_unlock.settings import UNIT_NAME_BYTES, Settings
 from luks_unlock.watcher import events
 
 UNIT_NAME_LIMIT = 200
+REASON_LIMIT = 2000
 LEFT_AS = {"delete": "kept", "add": "missing"}
 
 
 def alarm_line(alarm: events.Alarm) -> str:
     at = datetime.fromtimestamp(alarm.at, UTC).isoformat(timespec="seconds")
-    line = f"luks-unlock-alarm: server={alarm.server} at={at} reason={alarm.reason}"
+    reason = alarm.reason[:REASON_LIMIT]
+    line = f"luks-unlock-alarm: server={alarm.server} at={at} reason={reason}"
     return "".join(char if char.isprintable() else "?" for char in line)
 
 

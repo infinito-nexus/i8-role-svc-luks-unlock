@@ -45,6 +45,12 @@ def test_failed_delete_alarms_and_the_next_prune_removes_it(settings, runner):
     assert runner.elements == set()
 
 
+def test_alarm_with_an_endless_reason_stays_a_short_line(settings, runner, capsys):
+    alarm = events.Alarm("alpha", "x" * 60000, NOW)
+    assert effects.deliver(settings, alarm, runner)
+    assert len(capsys.readouterr().err) < 3000
+
+
 def _fails(error):
     raise error
 

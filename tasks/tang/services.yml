@@ -39,10 +39,11 @@
   ansible.builtin.command:
     argv: >-
       {{ [LUKS_UNLOCK_CLI, 'export'] + LUKS_UNLOCK_PATHS_ARGV
-         + ['--out', LUKS_UNLOCK_EXPORT_DIR, '--onions', LUKS_UNLOCK_TOR_DIR,
-            '--tangd', LUKS_UNLOCK_TANGD] }}
+         + ['--onions', LUKS_UNLOCK_TOR_DIR, '--tangd', LUKS_UNLOCK_TANGD] }}
   register: luks_unlock_export
-  changed_when: (luks_unlock_export.stdout | from_json).changed | length > 0
+  changed_when: >-
+    luks_unlock_export.rc == 0
+    and (luks_unlock_export.stdout | from_json).changed | length > 0
 
 - name: "📣 List the servers whose transport config changed"
   ansible.builtin.debug:

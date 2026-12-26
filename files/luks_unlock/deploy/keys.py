@@ -34,15 +34,18 @@ def _cut(peers: list[str], runner: Runner) -> None:
             runner(["wg", "set", wireguard.INTERFACE, "peer", key, "remove"], b"")
 
 
-def _delete(folders: list[Path]) -> list[Path]:
-    for folder in folders:
-        shutil.rmtree(folder)
-    return folders
+def _delete(paths: list[Path]) -> list[Path]:
+    for path in paths:
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    return paths
 
 
 def kill_switch(layout: Layout, lost: set[str], runner: Runner) -> list[Path]:
     removed, halves = [], []
-    known = sorted(lost & {path.name for path in layout.known()})
+    known = sorted(lost & layout.known())
     for server in known:
         removed += _delete(layout.private(server))
         halves += layout.halves(server)

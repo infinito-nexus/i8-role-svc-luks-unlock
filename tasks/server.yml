@@ -61,9 +61,19 @@
 
 - name: "🔍 Find the initramfs images of this server"
   ansible.builtin.find:
-    paths: /boot
+    paths:
+      - /boot
+      - /boot/firmware
     patterns: "{{ LUKS_UNLOCK_INITRAMFS.patterns }}"
   register: luks_unlock_images
+
+- name: "⛔ Stop when there is no initramfs image to look into"
+  ansible.builtin.assert:
+    that: luks_unlock_images.files | length > 0
+    fail_msg: >-
+      No file in /boot or /boot/firmware matches
+      {{ LUKS_UNLOCK_INITRAMFS.patterns | join(' or ') }}, so nothing proves that
+      the watcher key stays out of the initramfs of this server.
 
 - name: "🔍 Prove no initramfs image carries the watcher key"
   ansible.builtin.command:

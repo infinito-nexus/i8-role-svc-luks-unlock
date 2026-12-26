@@ -14,7 +14,7 @@ from luks_unlock.watcher import notes, state
 
 @pytest.fixture
 def layout(tmp_path):
-    return keys.Layout(tmp_path / "keys", tmp_path / "public")
+    return keys.Layout(tmp_path / "keys", tmp_path / "public", tmp_path / "exports")
 
 
 @pytest.fixture
@@ -23,7 +23,7 @@ def argv(raw, layout, runner, tmp_path, monkeypatch):
     keys.deploy(layout, settings_module.parse(raw), set(), tmp_path, runner)
     raw["servers"]["alpha"]["lost"] = True
     (tmp_path / "settings").write_text(json.dumps(raw))
-    options = ("settings", "state", "keys", "public", "tpm-device")
+    options = ("settings", "state", "keys", "public", "exports", "tpm-device")
     return ["deploy-keys", *(f"--{name}={tmp_path / name}" for name in options)]
 
 

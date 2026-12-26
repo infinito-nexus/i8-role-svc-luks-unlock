@@ -17,7 +17,6 @@ ONION = re.compile(rb"[a-z2-7]{56}\.onion")
 @dataclass(frozen=True)
 class Paths:
     layout: Layout
-    out: Path
     onions: Path
     tangd: str
 
@@ -84,9 +83,10 @@ def run(
     for server in sorted(set(settings.servers) - lost):
         section = _section(settings, server, paths, runner)
         content = transport.build(settings, server, section)
-        write_private(paths.out / f"{server}.transport.json", content)
+        write_private(paths.layout.exported(server, "config"), content)
         write_private(
-            paths.out / f"{server}.adv.jws", advertisement(paths, server, runner)
+            paths.layout.exported(server, "advertisement"),
+            advertisement(paths, server, runner),
         )
         if events.on_export(data, server, transport.record(settings, server, content)):
             changed.append(server)
