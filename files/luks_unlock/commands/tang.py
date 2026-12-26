@@ -35,7 +35,9 @@ def _take_without_the_state(
     args: argparse.Namespace, loaded: settings_module.Settings
 ) -> None:
     marks = state.marked(args.state) | notes.pending(args.state)
-    keys.kill_switch(_layout(args), state.flagged(loaded) | marks, runner.run)
+    layout, found = _layout(args), state.flagged(loaded) | marks
+    keys.kill_switch(layout, found, runner.run)
+    keys.take_exports(layout, found)
 
 
 def init_state(args: argparse.Namespace) -> None:
@@ -102,8 +104,9 @@ def export_configs(args: argparse.Namespace) -> None:
     paths = export.Paths(_layout(args), args.onions, args.tangd)
     with state.locked(args.state) as data:
         found = state.lost(loaded, data)
+        removed = keys.take_exports(paths.layout, found)
         changed = export.run(loaded, data, found, paths, runner.run)
-    print(json.dumps({"changed": changed}))
+    print(json.dumps({"changed": changed, "removed": [str(p) for p in removed]}))
 
 
 def watcher_onion(args: argparse.Namespace) -> None:

@@ -76,18 +76,23 @@ def advertisement(paths: Paths, server: str, runner: keygen.Runner) -> bytes:
     return body
 
 
+def _built(
+    settings: Settings, server: str, paths: Paths, runner: keygen.Runner
+) -> tuple[bytes, bytes]:
+    section = _section(settings, server, paths, runner)
+    config = transport.build(settings, server, section)
+    return config, advertisement(paths, server, runner)
+
+
 def run(
     settings: Settings, data: dict, lost: set[str], paths: Paths, runner: keygen.Runner
 ) -> list[str]:
+    active = sorted(set(settings.servers) - lost)
+    built = {server: _built(settings, server, paths, runner) for server in active}
     changed = []
-    for server in sorted(set(settings.servers) - lost):
-        section = _section(settings, server, paths, runner)
-        content = transport.build(settings, server, section)
+    for server, (content, signed) in built.items():
         write_private(paths.layout.exported(server, "config"), content)
-        write_private(
-            paths.layout.exported(server, "advertisement"),
-            advertisement(paths, server, runner),
-        )
+        write_private(paths.layout.exported(server, "advertisement"), signed)
         if events.on_export(data, server, transport.record(settings, server, content)):
             changed.append(server)
     return changed

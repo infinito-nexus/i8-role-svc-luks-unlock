@@ -56,6 +56,11 @@ def kill_switch(layout: Layout, lost: set[str], runner: Runner) -> list[Path]:
     return removed
 
 
+def take_exports(layout: Layout, lost: set[str]) -> list[Path]:
+    known = sorted(lost & layout.known())
+    return [path for server in known for path in _delete(layout.exports_of(server))]
+
+
 def with_key(host: str, tpm2: bool, device: Path) -> str:
     if not tpm2:
         return "host"

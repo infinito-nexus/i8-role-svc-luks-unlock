@@ -44,22 +44,20 @@ def test_lost_server_gets_no_export(settings, data, paths):
     assert not (paths.layout.exports / "alpha.transport.json").exists()
 
 
-def test_kill_switch_takes_the_exported_files_of_the_lost_server_only(
-    settings, data, paths, tmp_path
-):
+def test_exported_files_of_the_lost_server_go_and_no_others(settings, data, paths):
     export.run(settings, data, set(), paths, FakeRunner())
-    keys.deploy(paths.layout, settings, {"alpha"}, tmp_path, FakeRunner())
+    keys.take_exports(paths.layout, {"alpha"})
     left = {path.name for path in paths.layout.exports.iterdir()}
     assert left == {"beta.transport.json", "beta.adv.jws"}
 
 
 @pytest.mark.parametrize("left", ["config", "advertisement"])
-def test_kill_switch_takes_an_exported_file_that_is_left_alone(paths, runner, left):
+def test_exported_file_that_is_left_alone_goes_too(paths, left):
     shutil.rmtree(paths.layout.public)
     shutil.rmtree(paths.layout.keys)
     alone = paths.layout.exported("alpha", left)
     export.write_private(alone, b"{}")
-    assert keys.kill_switch(paths.layout, {"alpha", ""}, runner) == [alone]
+    assert keys.take_exports(paths.layout, {"alpha", ""}) == [alone]
     assert paths.layout.held("alpha") == []
 
 
@@ -71,10 +69,13 @@ def test_endpoint_with_a_name_stops_no_kill_switch(raw, data, paths, tmp_path):
     assert export.run(settings, data, {"alpha"}, paths, FakeRunner()) == ["beta"]
 
 
-def test_missing_onion_hostname_names_the_server(settings, data, paths):
+def test_missing_onion_hostname_names_the_server_and_nothing_is_exported(
+    settings, data, paths
+):
     (paths.onions / "luks-unlock-beta-tang" / "hostname").unlink()
     with pytest.raises(LuksUnlockError, match="beta"):
         export.run(settings, data, set(), paths, FakeRunner())
+    assert not paths.layout.exports.exists()
 
 
 @pytest.fixture

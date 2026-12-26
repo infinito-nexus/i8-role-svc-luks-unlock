@@ -60,6 +60,7 @@ def test_kill_switch_leaves_the_others_when_a_mark_names_no_server(
     layout.exports.mkdir()
     layout.exported(name, "config").touch()
     assert keys.kill_switch(layout, {name}, runner) == []
+    assert keys.take_exports(layout, {name}) == []
     assert layout.private("beta")
 
 

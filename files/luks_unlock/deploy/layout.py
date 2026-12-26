@@ -42,14 +42,16 @@ class Layout:
         return self.exports / EXPORT_FILES[kind].format(server=server)
 
     def private(self, server: str) -> list[Path]:
-        exported = [self.exported(server, kind) for kind in EXPORT_FILES]
-        return _existing(self.tang(server), self.transport(server), *exported)
+        return _existing(self.tang(server), self.transport(server))
+
+    def exports_of(self, server: str) -> list[Path]:
+        return _existing(*(self.exported(server, kind) for kind in EXPORT_FILES))
 
     def halves(self, server: str) -> list[Path]:
         return _existing(self.public / "peers" / server, self.public / "tor" / server)
 
     def held(self, server: str) -> list[Path]:
-        return self.private(server) + self.halves(server)
+        return self.private(server) + self.halves(server) + self.exports_of(server)
 
     def known(self) -> set[str]:
         halves = [self.public / name for name in ("peers", "tor", "revoked")]

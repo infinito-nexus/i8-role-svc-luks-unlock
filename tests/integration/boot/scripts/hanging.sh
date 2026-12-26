@@ -18,4 +18,4 @@ for _ in $(seq 20); do
     sleep 1
 done
 systemctl show --property=Result --value luks-unlock-tick.service
-flock --nonblock "$state" true && echo free
+flock --timeout 5 "$state" true && echo free

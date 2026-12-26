@@ -110,6 +110,8 @@ def test_kill_switch_takes_a_noted_server_whatever_became_of_the_state(
     if content is not None:
         (tmp_path / "state").write_text(content)
     notes.tampered(tmp_path / "state", "beta")
+    layout.exports.mkdir()
+    layout.exported("beta", "config").touch()
     options = argv[1:-1] if command == "init-state" else argv[1:]
     assert cli.main([command, *options]) == 1
     assert layout.held("beta") == []
