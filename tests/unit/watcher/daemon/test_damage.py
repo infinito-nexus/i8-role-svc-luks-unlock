@@ -100,3 +100,12 @@ def test_damaged_state_does_not_hide_the_message_of_a_server(ctx, runner, kind):
     _, *told = alarm_lines(runner)
     assert len(told) == 2
     assert all("server=alpha" in line and TOLD[kind] in line for line in told)
+
+
+def test_answer_beside_a_damaged_state_tells_the_sender_no_detail(ctx, runner, capsys):
+    ctx.state_path.write_text('{"opened": {"beta": ["today"]}}')
+    reply = sent(ctx, runner, ROUTE, "reboot")
+    assert reply["ok"] is False
+    assert str(ctx.state_path) in capsys.readouterr().err
+    assert str(ctx.state_path) not in reply["error"]
+    assert "today" not in reply["error"]

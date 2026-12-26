@@ -10,6 +10,7 @@ from luks_unlock.deploy.keygen import Runner
 from luks_unlock.watcher import channel, dispatch, effects, protocol, state
 
 READ_TIMEOUT = 10
+UNREADABLE_STATE = "The watcher cannot read its state; its own log says why."
 
 
 @dataclass
@@ -85,7 +86,7 @@ def answer(
             reply, outcome = dispatch.handle(ctx, route, line, time.time())
             with state.locked(ctx.state_path):
                 effects.change(ctx.settings, outcome, runner)
-        except state.DamageError as exc:
-            _reply(conn, {"ok": False, "error": str(exc)})
+        except state.DamageError:
+            _reply(conn, {"ok": False, "error": UNREADABLE_STATE})
             raise
         _reply(conn, reply)

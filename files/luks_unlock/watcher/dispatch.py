@@ -1,3 +1,4 @@
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
@@ -138,7 +139,7 @@ def handle(
     if not verdict.accepted or verdict.sender is None:
         return _refusal(ctx, origin, verdict.reason, now)
     try:
-        return {"ok": True}, _event(ctx, kind, verdict.sender, payload, now)
+        result = _event(ctx, kind, verdict.sender, payload, now)
     except state.DamageError as exc:
         if kind == TAMPER:
             notes.tampered(ctx.state_path, verdict.sender)
@@ -149,3 +150,6 @@ def handle(
         raise
     except LuksUnlockError as exc:
         return _refusal(ctx, verdict.sender, f"{kind} rejected: {exc}", now)
+    if kind in channel.SERVER_KINDS and not result.alarms:
+        print(f"luks-unlock-accepted: {verdict.reason}", file=sys.stderr, flush=True)
+    return {"ok": True}, result

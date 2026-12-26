@@ -10,7 +10,7 @@ from luks_unlock.deploy import keygen, keys
 def layout(raw, tmp_path, needs, monkeypatch):
     needs("jose", "openssl", "systemd-creds", "wg")
     monkeypatch.setenv("SYSTEMD_CREDENTIAL_SECRET", str(tmp_path / "secret"))
-    found = keys.Layout(keys=tmp_path / "keys", public=tmp_path / "public")
+    found = keys.Layout(tmp_path / "keys", tmp_path / "public", tmp_path / "exports")
     keys.deploy(found, settings_module.parse(raw), set(), Path("/no/tpm"), runner.run)
     return found
 

@@ -14,7 +14,7 @@ from luks_unlock.watcher import notes, state
 
 @pytest.fixture
 def layout(tmp_path):
-    return keys.Layout(tmp_path / "keys", tmp_path / "public")
+    return keys.Layout(tmp_path / "keys", tmp_path / "public", tmp_path / "exports")
 
 
 @pytest.fixture
@@ -23,7 +23,7 @@ def argv(raw, layout, runner, tmp_path, monkeypatch):
     keys.deploy(layout, settings_module.parse(raw), set(), tmp_path, runner)
     raw["servers"]["alpha"]["lost"] = True
     (tmp_path / "settings").write_text(json.dumps(raw))
-    options = ("settings", "state", "keys", "public", "tpm-device")
+    options = ("settings", "state", "keys", "public", "exports", "tpm-device")
     return ["deploy-keys", *(f"--{name}={tmp_path / name}" for name in options)]
 
 
@@ -110,6 +110,8 @@ def test_kill_switch_takes_a_noted_server_whatever_became_of_the_state(
     if content is not None:
         (tmp_path / "state").write_text(content)
     notes.tampered(tmp_path / "state", "beta")
+    layout.exports.mkdir()
+    layout.exported("beta", "config").touch()
     options = argv[1:-1] if command == "init-state" else argv[1:]
     assert cli.main([command, *options]) == 1
     assert layout.held("beta") == []

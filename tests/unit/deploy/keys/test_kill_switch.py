@@ -52,12 +52,15 @@ def test_kill_switch_that_cannot_revoke_has_taken_the_private_keys_already(
         keys.register_watcher(layout, settings, "alpha", OLD)
 
 
-@pytest.mark.parametrize("name", ["", ".."])
+@pytest.mark.parametrize("name", ["", ".", ".."])
 def test_kill_switch_leaves_the_others_when_a_mark_names_no_server(
     settings, layout, tmp_path, runner, name
 ):
     keys.deploy(layout, settings, set(), tmp_path, FakeRunner())
+    layout.exports.mkdir()
+    layout.exported(name, "config").touch()
     assert keys.kill_switch(layout, {name}, runner) == []
+    assert keys.take_exports(layout, {name}) == []
     assert layout.private("beta")
 
 

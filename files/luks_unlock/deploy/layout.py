@@ -9,16 +9,21 @@ TRANSPORT_FILES = {
     "wireguard": "peers/{server}/transport.pub",
     "tor": "tor/{server}/transport.auth",
 }
+EXPORT_FILES = {
+    "config": "{server}.transport.json",
+    "advertisement": "{server}.adv.jws",
+}
 
 
-def _existing(*folders: Path) -> list[Path]:
-    return [folder for folder in folders if folder.exists()]
+def _existing(*paths: Path) -> list[Path]:
+    return [path for path in paths if path.exists()]
 
 
 @dataclass(frozen=True)
 class Layout:
     keys: Path
     public: Path
+    exports: Path
 
     def tang(self, server: str) -> Path:
         return self.keys / "tang" / server
@@ -33,19 +38,30 @@ class Layout:
         names = (name.format(server=server) for name in TRANSPORT_FILES.values())
         return [path for name in names for path in self.public.glob(name)]
 
+    def exported(self, server: str, kind: str) -> Path:
+        return self.exports / EXPORT_FILES[kind].format(server=server)
+
     def private(self, server: str) -> list[Path]:
         return _existing(self.tang(server), self.transport(server))
+
+    def exports_of(self, server: str) -> list[Path]:
+        return _existing(*(self.exported(server, kind) for kind in EXPORT_FILES))
 
     def halves(self, server: str) -> list[Path]:
         return _existing(self.public / "peers" / server, self.public / "tor" / server)
 
     def held(self, server: str) -> list[Path]:
-        return self.private(server) + self.halves(server)
+        return self.private(server) + self.halves(server) + self.exports_of(server)
 
-    def known(self) -> list[Path]:
+    def known(self) -> set[str]:
         halves = [self.public / name for name in ("peers", "tor", "revoked")]
         private = [self.tang("*").parent, self.transport("*").parent]
-        return [path for folder in halves + private for path in folder.glob("*")]
+        names = {path.name for folder in halves + private for path in folder.glob("*")}
+        for file in EXPORT_FILES.values():
+            end = file.format(server="")
+            found = self.exports.glob(f"[!.]*{end}")
+            names |= {path.name.removesuffix(end) for path in found}
+        return names
 
     def host_key(self) -> Path:
         return self.keys / "wireguard" / "private.key.cred"

@@ -22,7 +22,7 @@ RULES = "nftables.conf"
 
 
 def _layout(args: argparse.Namespace) -> keys.Layout:
-    return keys.Layout(keys=args.keys, public=args.public)
+    return keys.Layout(keys=args.keys, public=args.public, exports=args.exports)
 
 
 def _lost_now(args: argparse.Namespace) -> tuple[settings_module.Settings, set[str]]:
@@ -35,7 +35,9 @@ def _take_without_the_state(
     args: argparse.Namespace, loaded: settings_module.Settings
 ) -> None:
     marks = state.marked(args.state) | notes.pending(args.state)
-    keys.kill_switch(_layout(args), state.flagged(loaded) | marks, runner.run)
+    layout, found = _layout(args), state.flagged(loaded) | marks
+    keys.kill_switch(layout, found, runner.run)
+    keys.take_exports(layout, found)
 
 
 def init_state(args: argparse.Namespace) -> None:
@@ -99,11 +101,12 @@ def render_peers(args: argparse.Namespace) -> None:
 
 def export_configs(args: argparse.Namespace) -> None:
     loaded = settings_module.load(args.settings)
-    paths = export.Paths(_layout(args), args.out, args.onions, args.tangd)
+    paths = export.Paths(_layout(args), args.onions, args.tangd)
     with state.locked(args.state) as data:
         found = state.lost(loaded, data)
+        removed = keys.take_exports(paths.layout, found)
         changed = export.run(loaded, data, found, paths, runner.run)
-    print(json.dumps({"changed": changed}))
+    print(json.dumps({"changed": changed, "removed": [str(p) for p in removed]}))
 
 
 def watcher_onion(args: argparse.Namespace) -> None:
@@ -147,7 +150,7 @@ def watch(args: argparse.Namespace) -> None:
     daemon.run(ctx, runner.run)
 
 
-KEYS = ("settings", "state", "keys", "public")
+KEYS = ("settings", "state", "keys", "public", "exports")
 COMMANDS = {
     "init-state": (init_state, KEYS),
     "new-state": (new_state, ("state",)),
@@ -156,7 +159,7 @@ COMMANDS = {
     "clear-lost": (clear_lost, (*KEYS, "server")),
     "register-watcher": (register_watcher, (*KEYS, "server", "key")),
     "render-peers": (render_peers, ("settings", "state", "public", "out")),
-    "export": (export_configs, (*KEYS, "out", "onions", "tangd")),
+    "export": (export_configs, (*KEYS, "onions", "tangd")),
     "watcher-onion": (watcher_onion, ("onions", "server")),
     "tick": (tick, ("settings", "state")),
     "watch": (watch, ("settings", "state")),

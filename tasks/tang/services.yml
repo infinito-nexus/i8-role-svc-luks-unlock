@@ -35,14 +35,16 @@
     unit_name: "luks-unlock-{{ started.name }}"
     unit_inputs: "{{ [[LUKS_UNLOCK_SYSTEMD_DIR, unit_name] | path_join] + started.reads }}"
 
-- name: "📤 Export each active server's transport config and Tang advertisement"
+- name: "📤 Export what each active server needs, take the files of the lost ones"
   ansible.builtin.command:
     argv: >-
       {{ [LUKS_UNLOCK_CLI, 'export'] + LUKS_UNLOCK_PATHS_ARGV
-         + ['--out', LUKS_UNLOCK_EXPORT_DIR, '--onions', LUKS_UNLOCK_TOR_DIR,
-            '--tangd', LUKS_UNLOCK_TANGD] }}
+         + ['--onions', LUKS_UNLOCK_TOR_DIR, '--tangd', LUKS_UNLOCK_TANGD] }}
   register: luks_unlock_export
-  changed_when: (luks_unlock_export.stdout | from_json).changed | length > 0
+  changed_when: >-
+    luks_unlock_export.rc == 0
+    and ((luks_unlock_export.stdout | from_json).changed | length > 0
+    or (luks_unlock_export.stdout | from_json).removed | length > 0)
 
 - name: "📣 List the servers whose transport config changed"
   ansible.builtin.debug:
