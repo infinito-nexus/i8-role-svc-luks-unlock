@@ -45,7 +45,7 @@ def _delete(paths: list[Path]) -> list[Path]:
 
 def kill_switch(layout: Layout, lost: set[str], runner: Runner) -> list[Path]:
     removed, halves = [], []
-    known = sorted(lost & layout.known())
+    known = sorted(lost & layout.key_owners())
     for server in known:
         removed += _delete(layout.private(server))
         halves += layout.halves(server)

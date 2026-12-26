@@ -53,10 +53,13 @@ class Layout:
     def held(self, server: str) -> list[Path]:
         return self.private(server) + self.halves(server) + self.exports_of(server)
 
-    def known(self) -> set[str]:
+    def key_owners(self) -> set[str]:
         halves = [self.public / name for name in ("peers", "tor", "revoked")]
         private = [self.tang("*").parent, self.transport("*").parent]
-        names = {path.name for folder in halves + private for path in folder.glob("*")}
+        return {path.name for folder in halves + private for path in folder.glob("*")}
+
+    def known(self) -> set[str]:
+        names = self.key_owners()
         for file in EXPORT_FILES.values():
             end = file.format(server="")
             found = self.exports.glob(f"[!.]*{end}")

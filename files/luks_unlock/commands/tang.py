@@ -41,7 +41,8 @@ def _take_without_the_state(
 
 
 def init_state(args: argparse.Namespace) -> None:
-    if not args.state.exists() and _layout(args).known():
+    layout = _layout(args)
+    if not args.state.exists() and (layout.key_owners() or layout.known()):
         _take_without_the_state(args, settings_module.load(args.settings))
         raise LuksUnlockError(
             f"State file {args.state} is gone, and with it every lost mark of a tamper "

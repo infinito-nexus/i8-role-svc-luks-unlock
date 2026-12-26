@@ -1,3 +1,4 @@
+import contextlib
 import errno
 import json
 import os
@@ -115,6 +116,34 @@ def test_kill_switch_takes_a_noted_server_whatever_became_of_the_state(
     options = argv[1:-1] if command == "init-state" else argv[1:]
     assert cli.main([command, *options]) == 1
     assert layout.held("beta") == []
+
+
+@pytest.mark.parametrize(
+    ("command", "content"),
+    [
+        ("init-state", None),
+        ("deploy-keys", "damaged"),
+        ("deploy-keys", json.dumps(state.empty())),
+    ],
+)
+def test_kill_switch_takes_the_keys_although_the_exports_cannot_be_read(
+    argv, layout, monkeypatch, command, content
+):
+    if content is not None:
+        layout.keys.with_name("state").write_text(content)
+    look = Path.glob
+
+    def glob(folder, pattern):
+        if folder == layout.exports:
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        return look(folder, pattern)
+
+    monkeypatch.setattr(Path, "glob", glob)
+    options = argv[1:-1] if command == "init-state" else argv[1:]
+    with contextlib.suppress(OSError):
+        cli.main([command, *options])
+    assert layout.private("alpha") == layout.halves("alpha") == []
+    assert layout.private("beta")
 
 
 def test_first_deploy_creates_the_state(deploy_starts, layout, tmp_path):

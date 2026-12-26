@@ -1,4 +1,6 @@
 import pytest
+from luks_unlock import cli
+from luks_unlock import runner as runner_module
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.node import initramfs
 
@@ -34,3 +36,16 @@ def test_image_with_watcher_key_material_fails_naming_it(tmp_path, entry):
 def test_public_half_in_the_image_is_no_leak(tmp_path):
     listing = CLEAN + "etc/elsewhere/wireguard.pub\n"
     initramfs.check(tmp_path / "img", key_dir(tmp_path), lambda image: listing)
+
+
+def test_linked_image_is_listed_under_its_own_name(tmp_path, monkeypatch):
+    image, link = tmp_path / "initrd.img-6.1", tmp_path / "initrd.img"
+    image.touch()
+    link.symlink_to(image.name)
+    listed = []
+    monkeypatch.setattr(
+        runner_module, "run", lambda argv, _: listed.append(argv) or b""
+    )
+    options = ["--dir", str(tmp_path), "--image", str(link), "--lister", "lsinitramfs"]
+    assert cli.main(["check-initramfs", *options]) == 0
+    assert listed == [["lsinitramfs", str(image)]]
