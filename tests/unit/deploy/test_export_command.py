@@ -185,9 +185,10 @@ def test_state_that_cannot_be_saved_hides_no_server(host, capsys, monkeypatch):
     monkeypatch.setattr(state, "_write", no_room)
     capsys.readouterr()
     assert host.export() == 1
-    said = capsys.readouterr().err
-    assert "State file" in said
-    assert "Files of alpha" in said
+    printed = capsys.readouterr()
+    assert json.loads(printed.out)["changed"] == ["beta"]
+    assert "State file" in printed.err
+    assert "Files of alpha" in printed.err
 
 
 @pytest.mark.parametrize(

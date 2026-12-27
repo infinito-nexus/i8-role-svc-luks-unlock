@@ -113,9 +113,10 @@ def export_configs(args: argparse.Namespace) -> None:
             problems += left
             changed, failed = export.run(loaded, data, found, paths, runner.run)
             problems += failed
+            gone = [str(path) for path in removed]
+            print(json.dumps({"changed": changed, "removed": gone}))
     except LuksUnlockError as exc:
         raise LuksUnlockError(" ".join([str(exc), *keys.advised(problems)])) from exc
-    print(json.dumps({"changed": changed, "removed": [str(p) for p in removed]}))
     if problems:
         raise LuksUnlockError(" ".join(keys.advised(problems)))
 
