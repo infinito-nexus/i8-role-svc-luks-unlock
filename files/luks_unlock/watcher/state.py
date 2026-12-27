@@ -13,6 +13,8 @@ from luks_unlock.settings import Settings
 
 SECTIONS = ("lost", "windows", "opened", "history", "clear")
 SITES = "sites"
+ANNOUNCED = "announced"
+ADDED = (SITES, ANNOUNCED)
 BROKEN = (
     ArithmeticError,
     AttributeError,
@@ -32,7 +34,7 @@ class UnreadError(DamageError):
 
 
 def empty() -> dict:
-    return {section: {} for section in (*SECTIONS, SITES)}
+    return {section: {} for section in (*SECTIONS, *ADDED)}
 
 
 def _parse_windows(data: dict) -> None:
@@ -63,7 +65,7 @@ def _parse(data: dict) -> None:
 def _validate(path: Path, data: object) -> dict:
     if not isinstance(data, dict):
         raise DamageError(f"State file {path} must hold a JSON object.")
-    data = {SITES: {}, **data}
+    data = {section: {} for section in ADDED} | data
     missing = [name for name in empty() if not isinstance(data.get(name), dict)]
     if missing:
         raise DamageError(f"State file {path} lacks section(s) {missing}.")

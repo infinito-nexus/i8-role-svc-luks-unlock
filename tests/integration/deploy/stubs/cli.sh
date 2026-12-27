@@ -10,12 +10,14 @@ case "$command" in
         ;;
     deploy-keys) echo "{\"removed\": [], \"lost\": $LOST_SERVERS}" ;;
     export)
-        echo "{\"changed\": $CHANGED_SERVERS, \"removed\": []}"
+        printf '{"changed": %s, "unannounced": %s, "removed": []}\n' \
+            "$CHANGED_SERVERS" "$UNANNOUNCED_SERVERS"
         if [ -n "$EXPORT_COMPLAINT" ]; then
             echo "$EXPORT_COMPLAINT" >&2
             exit 1
         fi
         ;;
+    mark-announced) ;;
     register-watcher)
         if [ "$last" = "$REVOKED_KEY" ]; then
             echo "revoked" >&2

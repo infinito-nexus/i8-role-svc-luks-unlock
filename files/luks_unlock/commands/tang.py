@@ -112,13 +112,22 @@ def export_configs(args: argparse.Namespace) -> None:
             removed, left = keys.take_exports(paths.layout, found)
             problems += left
             changed, failed = export.run(loaded, data, found, paths, runner.run)
-            problems += failed
+            problems += failed.values()
             gone = [str(path) for path in removed]
-            print(json.dumps({"changed": changed, "removed": gone}))
+            whole = sorted(set(loaded.servers) - found - set(failed))
+            pending = events.unannounced(data, whole)
+            said = {"changed": changed, "unannounced": pending, "removed": gone}
+            print(json.dumps(said))
     except LuksUnlockError as exc:
         raise LuksUnlockError(" ".join([str(exc), *keys.advised(problems)])) from exc
     if problems:
         raise LuksUnlockError(" ".join(keys.advised(problems)))
+
+
+def mark_announced(args: argparse.Namespace) -> None:
+    shown = json.loads(args.shown)
+    with state.locked(args.state) as data:
+        events.on_announced(data, shown)
 
 
 def watcher_onion(args: argparse.Namespace) -> None:
@@ -172,6 +181,7 @@ COMMANDS = {
     "register-watcher": (register_watcher, (*KEYS, "server", "key")),
     "render-peers": (render_peers, ("settings", "state", "public", "out")),
     "export": (export_configs, (*KEYS, "onions", "tangd")),
+    "mark-announced": (mark_announced, ("state", "shown")),
     "watcher-onion": (watcher_onion, ("onions", "server")),
     "tick": (tick, ("settings", "state")),
     "watch": (watch, ("settings", "state")),

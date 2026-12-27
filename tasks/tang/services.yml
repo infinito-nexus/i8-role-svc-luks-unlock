@@ -47,15 +47,31 @@
     and ((luks_unlock_export.stdout | from_json).changed | length > 0
     or (luks_unlock_export.stdout | from_json).removed | length > 0)
 
-- name: "📣 List the servers whose transport config changed"
-  ansible.builtin.debug:
-    msg: >-
-      Transport config changed for {{ (luks_unlock_export.stdout | from_json).changed | join(', ') }}.
-      Copy {{ LUKS_UNLOCK_EXPORT_DIR }}/<server>.transport.json and .adv.jws over SSH
-      and run lim --type boot-update on each.
-  when: (luks_unlock_export.stdout | from_json).changed | length > 0
+- name: "📣 Announce the new files, then fail for those not written or deleted"
+  when: luks_unlock_export is not skipped
+  block:
+    - name: "📣 List the servers whose transport config changed"
+      ansible.builtin.debug:
+        msg: >-
+          Transport config changed for {{ (luks_unlock_export.stdout | from_json).unannounced | join(', ') }}.
+          Copy {{ LUKS_UNLOCK_EXPORT_DIR }}/<server>.transport.json and .adv.jws over SSH
+          and run lim --type boot-update on each.
+      when: (luks_unlock_export.stdout | from_json).unannounced | length > 0
 
-- name: "🛑 Fail for the exported files that could not be written or deleted"
-  ansible.builtin.fail:
-    msg: "{{ luks_unlock_export.stderr }}"
-  when: luks_unlock_export.rc != 0
+    - name: "📝 Note that these files were announced"
+      ansible.builtin.command:
+        argv:
+          - "{{ LUKS_UNLOCK_CLI }}"
+          - mark-announced
+          - --state
+          - "{{ LUKS_UNLOCK_STATE_FILE }}"
+          - --shown
+          - "{{ (luks_unlock_export.stdout | from_json).unannounced | to_json }}"
+      changed_when: true
+      when: (luks_unlock_export.stdout | from_json).unannounced | length > 0
+
+  always:
+    - name: "🛑 Fail for the exported files that could not be written or deleted"
+      ansible.builtin.fail:
+        msg: "{{ luks_unlock_export.stderr }}"
+      when: luks_unlock_export.rc != 0

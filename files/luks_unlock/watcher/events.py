@@ -193,7 +193,23 @@ def on_confirm(data: dict, server: str, sha256: str, now: float) -> Outcome:
 def on_export(data: dict, server: str, entry: history.Entry) -> bool:
     updated, changed = history.export(_history(data, server), entry)
     data["history"][server] = history.to_dict(updated)
+    if changed and server in data[state.ANNOUNCED]:
+        del data[state.ANNOUNCED][server]
     return changed
+
+
+def unannounced(data: dict, servers: list[str]) -> dict[str, str]:
+    return {
+        server: entry.sha256
+        for server in servers
+        for entry in _history(data, server).entries[-1:]
+        if (server, entry.sha256) not in data[state.ANNOUNCED].items()
+    }
+
+
+def on_announced(data: dict, shown: dict[str, str]) -> None:
+    current = unannounced(data, list(shown))
+    data[state.ANNOUNCED].update(current.items() & shown.items())
 
 
 def on_served(data: dict, server: str, now: float) -> Outcome:
