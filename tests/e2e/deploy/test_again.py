@@ -13,18 +13,27 @@ STARTS = (
 REDIAL = "🚿 Dial the key host and look up its address again"
 
 
-def test_second_deploy_changes_nothing(lab):
-    def look():
-        return {
-            name: (
-                sorted(machine.run(HASH.format(OWN[name])).splitlines()),
-                machine.run(STARTS),
-            )
-            for name, machine in lab.machines.items()
-        }
+def look(lab, starts):
+    return {
+        name: (
+            sorted(machine.run(HASH.format(OWN[name])).splitlines()),
+            machine.run(starts),
+        )
+        for name, machine in lab.machines.items()
+    }
 
-    before = look()
+
+def test_second_deploy_changes_nothing(lab):
+    before = look(lab, STARTS)
     again = lab.deploy.run()
     assert again.code == 0, again.errors()
     assert again.changed() == {(PROBE, REDIAL), (SERVER, REDIAL)}
-    assert look() == before
+    assert look(lab, STARTS) == before
+
+
+def test_check_mode_reaches_the_end_on_every_host_and_changes_nothing(lab):
+    starts = f"{STARTS} luks-unlock-wg.service"
+    before = look(lab, starts)
+    planned = lab.deploy.run("--check")
+    assert planned.code == 0, planned.errors()
+    assert look(lab, starts) == before

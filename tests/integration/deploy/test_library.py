@@ -102,6 +102,22 @@ def test_command_works_at_every_moment_of_an_update(
     assert folders == [(lib / "current").resolve()]
 
 
+@pytest.mark.parametrize("layout", ["another version", "one folder for all"])
+def test_check_mode_reaches_the_end_before_the_new_version_is_there(
+    deploy, library, release, first, layout
+):
+    def written():
+        found = (deploy.root / "lib").rglob("*")
+        return {path: path.is_symlink() and path.readlink() for path in found}
+
+    first[layout]()
+    before = written()
+    release(2, "role/files")
+    deploy.check = True
+    library()
+    assert written() == before
+
+
 def test_clean_up_spares_the_version_that_another_deploy_switched_to(
     deploy, library, release
 ):

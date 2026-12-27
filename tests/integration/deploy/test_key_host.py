@@ -53,3 +53,24 @@ def test_server_cannot_change_the_facts_of_the_key_host(key_host):
 def test_server_with_a_revoked_key_makes_a_new_one(key_host):
     key_host.revoked = key_host.raw["probes"]["home"]["watcher_public_key"]
     assert "register fresh-public-key" in key_host.run("tang", "tang/host.yml")
+
+
+def test_check_mode_reaches_the_end_and_changes_nothing(key_host, capsys):
+    def written():
+        folders = ("etc", "lib", "state", "started", "systemd", "tor")
+        found = [path for name in folders for path in (key_host.root / name).rglob("*")]
+        return {path: path.read_bytes() for path in found if path.is_file()}
+
+    key_host.run("tang", "tang/host.yml")
+    before = written()
+    servers = key_host.raw["servers"]
+    new = {"lan_address": "192.168.1.12", "mac": "aa:bb:cc:dd:ee:03", "tang_port": 7503}
+    servers["gamma"] = servers["beta"] | new
+    key_host.lost, key_host.check = ["alpha"], True
+    capsys.readouterr()
+    assert key_host.run("tang", "tang/host.yml") == set()
+    assert written() == before
+    said = capsys.readouterr().out
+    assert "changed: [tang] => (item=luks-unlock-tang-alpha.socket)" in said
+    assert "changed: [tang] => (item=luks-unlock-tang-beta.socket)" not in said
+    assert "luks-unlock-tang-gamma.socket" in said

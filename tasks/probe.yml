@@ -17,7 +17,9 @@
       Inventory key services.luks-unlock.probes.{{ inventory_hostname }}.watcher_public_key
       is {{ luks_unlock_probe.watcher_public_key }}, but this probe's key is
       {{ luks_unlock_probe_key.stdout }}. Set the inventory to the probe's key.
-  when: luks_unlock_probe_key.stdout != luks_unlock_probe.watcher_public_key
+  when:
+    - luks_unlock_probe_key is not skipped
+    - luks_unlock_probe_key.stdout != luks_unlock_probe.watcher_public_key
   vars:
     luks_unlock_probe: "{{ luks_unlock_settings.probes[inventory_hostname] }}"
 

@@ -17,6 +17,8 @@
     state: absent
   loop: >-
     {{ luks_unlock_versions.files | map(attribute='path')
-       | difference([LUKS_UNLOCK_VERSION_DIR, luks_unlock_in_use.stat.lnk_source]) }}
+       | difference([LUKS_UNLOCK_VERSION_DIR]
+                    + ([luks_unlock_in_use.stat] | selectattr('exists')
+                       | map(attribute='lnk_source') | list)) }}
   loop_control:
     loop_var: folder

@@ -59,7 +59,6 @@ class Deploy:
         role = {"name": str(self.role), "tasks_from": tasks}
         play = {
             "hosts": host,
-            "check_mode": self.check,
             "gather_facts": False,
             "vars": {"luks_unlock_settings": settings, "luks_unlock_lost": []},
             "tasks": [{"include_role": role}],
@@ -77,6 +76,7 @@ class Deploy:
         hosts |= dict.fromkeys(self.offline, UNREACHABLE)
         self.write("hosts.json", json.dumps({"all": {"hosts": hosts}}))
         argv = ["-i", "hosts.json", "-e", "@extra.json", "play.yml"]
+        argv += ["--check"] if self.check else []
         environment = os.environ | {
             "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
             "SYSTEMCTL_LOG": str(self.log),

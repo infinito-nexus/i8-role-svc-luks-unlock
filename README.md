@@ -45,6 +45,11 @@ and the link `current` there names the one in use. A deploy copies a new version
 beside it and switches the link. When it comes to its end without an error, it
 removes the old folder.
 
+`ansible-playbook --check` shows which files a deploy would write and which units it
+would stop, and changes nothing. It does not say which units would start again, and
+not which keys, peers or exports would be new. A host needs one deploy before its
+first `--check`, and one more after it starts to use Tor.
+
 ## Key custody
 
 Tang keys and the Tang host's WireGuard private key exist on disk only as
