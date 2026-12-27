@@ -6,7 +6,7 @@ from luks_unlock.commands import node, tang
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.watcher import channel
 
-TEXT_OPTIONS = {"server", "key", "transport", "onion", "lister", "tangd"}
+TEXT_OPTIONS = {"server", "key", "transport", "onion", "lister", "tangd", "shown"}
 COMMANDS = {**tang.COMMANDS, **node.COMMANDS}
 
 

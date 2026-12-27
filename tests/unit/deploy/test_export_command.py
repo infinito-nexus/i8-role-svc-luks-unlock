@@ -6,55 +6,10 @@ from pathlib import Path
 
 import pytest
 from luks_unlock import cli, storage
-from luks_unlock import runner as runner_module
-from luks_unlock import settings as settings_module
-from luks_unlock.commands.tang import KEYS
 from luks_unlock.deploy import keys
 from luks_unlock.watcher import state
 
 PATIENCE = 30
-
-
-class Host:
-    def __init__(self, folder, raw):
-        self.folder, self.raw = folder, raw
-        self.layout = keys.Layout(
-            folder / "keys", folder / "public", folder / "exports"
-        )
-        self.options = [
-            word for name in KEYS for word in (f"--{name}", self.path(name))
-        ]
-
-    def path(self, name):
-        return str(self.folder / name)
-
-    def flag(self, *, lost):
-        self.raw["servers"]["alpha"]["lost"] = lost
-        (self.folder / "settings").write_text(json.dumps(self.raw))
-
-    def take_marked(self, runner):
-        with state.locked(self.folder / "state") as data:
-            data["lost"]["alpha"] = {"reason": "tamper report", "at": 1.0}
-        settings = settings_module.parse(self.raw)
-        keys.deploy(self.layout, settings, {"alpha"}, self.folder, runner)
-
-    def export(self):
-        more = ["--onions", self.path("onions"), "--tangd", "tangd"]
-        return cli.main(["export", *self.options, *more])
-
-
-@pytest.fixture
-def host(raw, settings, tmp_path, runner, monkeypatch):
-    monkeypatch.setattr(runner_module, "run", runner)
-    made = Host(tmp_path, raw)
-    keys.deploy(made.layout, settings, set(), tmp_path, runner)
-    hostname = tmp_path / "onions" / "luks-unlock-beta-tang" / "hostname"
-    hostname.parent.mkdir(parents=True)
-    hostname.write_text("a" * 56 + ".onion\n")
-    state.init(tmp_path / "state")
-    made.flag(lost=False)
-    assert made.export() == 0
-    return made
 
 
 @pytest.fixture

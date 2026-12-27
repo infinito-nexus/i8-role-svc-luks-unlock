@@ -89,16 +89,16 @@ def _built(
 
 def run(
     settings: Settings, data: dict, lost: set[str], paths: Paths, runner: keygen.Runner
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str], dict[str, str]]:
     active = sorted(set(settings.servers) - lost)
     built = {server: _built(settings, server, paths, runner) for server in active}
-    changed, failed = [], []
+    changed, failed = [], {}
     for server, (content, signed) in built.items():
         try:
             write_private(paths.layout.exported(server, "config"), content)
             write_private(paths.layout.exported(server, "advertisement"), signed)
         except OSError as exc:
-            failed.append(f"Files of {server} cannot be written: {exc.strerror}.")
+            failed[server] = f"Files of {server} cannot be written: {exc.strerror}."
             continue
         if events.on_export(data, server, transport.record(settings, server, content)):
             changed.append(server)

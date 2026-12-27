@@ -42,6 +42,17 @@ def test_new_files_are_named_before_the_deploy_ends_for_a_file_that_stays(
     assert "failed=1" in stopped
 
 
+def test_file_that_stays_is_named_although_the_note_of_the_hint_fails(watcher, capsys):
+    watcher.exported = ["beta"]
+    watcher.complaint = "alpha.transport.json stays"
+    watcher.broken = "mark-announced"
+    firewall(watcher)
+    watcher.run("tang", "tang/channel.yml")
+    capsys.readouterr()
+    watcher.run("tang", "tang/services.yml", fails=True)
+    assert watcher.complaint in capsys.readouterr().out
+
+
 @pytest.fixture
 def tunnel(deploy):
     deploy.write("lib/wg-up.sh")

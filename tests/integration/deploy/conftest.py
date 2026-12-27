@@ -33,6 +33,7 @@ class Deploy:
         self.hostile: list[str] = []
         self.broken = self.revoked = self.complaint = ""
         self.changes = 0
+        self.check = False
         self.variables = {
             "LUKS_UNLOCK_TOR_USER": "root",
             "LUKS_UNLOCK_CLI": str(STUBS / "cli.sh"),
@@ -58,6 +59,7 @@ class Deploy:
         role = {"name": str(self.role), "tasks_from": tasks}
         play = {
             "hosts": host,
+            "check_mode": self.check,
             "gather_facts": False,
             "vars": {"luks_unlock_settings": settings, "luks_unlock_lost": []},
             "tasks": [{"include_role": role}],
@@ -83,6 +85,7 @@ class Deploy:
             "SYSTEMD_DIR": self.variables["LUKS_UNLOCK_SYSTEMD_DIR"],
             "LOST_SERVERS": json.dumps(self.lost),
             "CHANGED_SERVERS": json.dumps(self.exported),
+            "UNANNOUNCED_SERVERS": json.dumps(dict.fromkeys(self.exported, "sha")),
             "EXPORT_COMPLAINT": self.complaint,
             "BROKEN_COMMAND": self.broken,
             "REVOKED_KEY": self.revoked,
