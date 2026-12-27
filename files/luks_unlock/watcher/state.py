@@ -178,7 +178,8 @@ def flagged(settings: Settings) -> set[str]:
 
 def marked(path: Path) -> set[str]:
     try:
-        return set(json.loads(path.read_text(encoding="utf-8"))["lost"])
+        found = json.loads(path.read_text(encoding="utf-8"))["lost"]
+        return {name for name in found if isinstance(name, str)}
     except (*BROKEN, RecursionError):
         return set()
 

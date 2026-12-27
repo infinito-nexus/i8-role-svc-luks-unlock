@@ -1,4 +1,3 @@
-import contextlib
 import errno
 import json
 import os
@@ -103,7 +102,12 @@ def test_state_that_vanished_with_the_public_folder_is_not_replaced_either(
 
 
 @pytest.mark.parametrize(
-    ("command", "content"), [("init-state", None), ("deploy-keys", "damaged")]
+    ("command", "content"),
+    [
+        ("init-state", None),
+        ("deploy-keys", "damaged"),
+        ("deploy-keys", '{"lost": [1, "beta"]}'),
+    ],
 )
 def test_kill_switch_takes_a_noted_server_whatever_became_of_the_state(
     argv, layout, tmp_path, command, content
@@ -119,29 +123,29 @@ def test_kill_switch_takes_a_noted_server_whatever_became_of_the_state(
 
 
 @pytest.mark.parametrize(
-    ("command", "content"),
+    ("start", "code"),
     [
-        ("init-state", None),
-        ("deploy-keys", "damaged"),
-        ("deploy-keys", json.dumps(state.empty())),
+        (("init-state", None), 1),
+        (("deploy-keys", "damaged"), 1),
+        (("deploy-keys", json.dumps(state.empty())), 0),
     ],
 )
 def test_kill_switch_takes_the_keys_although_the_exports_cannot_be_read(
-    argv, layout, monkeypatch, command, content
+    argv, layout, monkeypatch, start, code
 ):
+    command, content = start
     if content is not None:
         layout.keys.with_name("state").write_text(content)
-    look = Path.glob
+    look = Path.iterdir
 
-    def glob(folder, pattern):
+    def iterdir(folder):
         if folder == layout.exports:
             raise OSError(errno.EIO, os.strerror(errno.EIO))
-        return look(folder, pattern)
+        return look(folder)
 
-    monkeypatch.setattr(Path, "glob", glob)
+    monkeypatch.setattr(Path, "iterdir", iterdir)
     options = argv[1:-1] if command == "init-state" else argv[1:]
-    with contextlib.suppress(OSError):
-        cli.main([command, *options])
+    assert cli.main([command, *options]) == code
     assert layout.private("alpha") == layout.halves("alpha") == []
     assert layout.private("beta")
 

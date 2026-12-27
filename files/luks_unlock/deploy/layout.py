@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from luks_unlock import storage
+from luks_unlock.errors import LuksUnlockError
+
 WATCHER_FILES = {
     "wireguard": "peers/{server}/watcher.pub",
     "tor": "tor/{server}/watcher.auth",
@@ -44,8 +47,23 @@ class Layout:
     def private(self, server: str) -> list[Path]:
         return _existing(self.tang(server), self.transport(server))
 
+    def _export_names(self) -> set[str]:
+        try:
+            return {path.name for path in self.exports.iterdir()}
+        except FileNotFoundError:
+            return set()
+        except OSError as exc:
+            raise LuksUnlockError(
+                f"{self.exports} cannot be searched: {exc.strerror}."
+            ) from exc
+
+    def export_paths(self, server: str) -> list[Path]:
+        files = [self.exported(server, kind) for kind in EXPORT_FILES]
+        return files + [storage.scratch(path) for path in files]
+
     def exports_of(self, server: str) -> list[Path]:
-        return _existing(*(self.exported(server, kind) for kind in EXPORT_FILES))
+        names = self._export_names()
+        return [path for path in self.export_paths(server) if path.name in names]
 
     def halves(self, server: str) -> list[Path]:
         return _existing(self.public / "peers" / server, self.public / "tor" / server)
@@ -63,10 +81,10 @@ class Layout:
 
     def known(self) -> set[str]:
         names = self.key_owners()
+        files = [name for name in self._export_names() if not name.startswith(".")]
         for file in EXPORT_FILES.values():
             end = file.format(server="")
-            found = self.exports.glob(f"[!.]*{end}")
-            names |= {path.name.removesuffix(end) for path in found}
+            names |= {name.removesuffix(end) for name in files if name.endswith(end)}
         return names
 
     def host_key(self) -> Path:

@@ -41,8 +41,9 @@
       {{ [LUKS_UNLOCK_CLI, 'export'] + LUKS_UNLOCK_PATHS_ARGV
          + ['--onions', LUKS_UNLOCK_TOR_DIR, '--tangd', LUKS_UNLOCK_TANGD] }}
   register: luks_unlock_export
+  failed_when: luks_unlock_export.stdout | length == 0
   changed_when: >-
-    luks_unlock_export.rc == 0
+    luks_unlock_export.stdout | length > 0
     and ((luks_unlock_export.stdout | from_json).changed | length > 0
     or (luks_unlock_export.stdout | from_json).removed | length > 0)
 
@@ -53,3 +54,8 @@
       Copy {{ LUKS_UNLOCK_EXPORT_DIR }}/<server>.transport.json and .adv.jws over SSH
       and run lim --type boot-update on each.
   when: (luks_unlock_export.stdout | from_json).changed | length > 0
+
+- name: "🛑 Fail for the exported files that could not be written or deleted"
+  ansible.builtin.fail:
+    msg: "{{ luks_unlock_export.stderr }}"
+  when: luks_unlock_export.rc != 0

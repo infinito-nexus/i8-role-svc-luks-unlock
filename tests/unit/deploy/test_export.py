@@ -24,8 +24,8 @@ def paths(settings, tmp_path, runner):
 
 
 def test_export_writes_private_configs_and_advertisements(settings, data, paths):
-    changed = export.run(settings, data, set(), paths, FakeRunner())
-    assert changed == ["alpha", "beta"]
+    done = export.run(settings, data, set(), paths, FakeRunner())
+    assert done == (["alpha", "beta"], [])
     config = paths.layout.exports / "alpha.transport.json"
     assert stat.S_IMODE(config.stat().st_mode) == 0o600
     assert json.loads(config.read_text())["transport"] == "wireguard"
@@ -36,11 +36,12 @@ def test_export_writes_private_configs_and_advertisements(settings, data, paths)
 
 def test_unchanged_export_is_not_listed_again(settings, data, paths):
     export.run(settings, data, set(), paths, FakeRunner())
-    assert export.run(settings, data, set(), paths, FakeRunner()) == []
+    assert export.run(settings, data, set(), paths, FakeRunner()) == ([], [])
 
 
 def test_lost_server_gets_no_export(settings, data, paths):
-    assert export.run(settings, data, {"alpha"}, paths, FakeRunner()) == ["beta"]
+    done = export.run(settings, data, {"alpha"}, paths, FakeRunner())
+    assert done == (["beta"], [])
     assert not (paths.layout.exports / "alpha.transport.json").exists()
 
 
@@ -66,7 +67,8 @@ def test_endpoint_with_a_name_stops_no_kill_switch(raw, data, paths, tmp_path):
     settings = settings_module.parse(raw)
     keys.deploy(paths.layout, settings, {"alpha"}, tmp_path, FakeRunner())
     assert paths.layout.held("alpha") == []
-    assert export.run(settings, data, {"alpha"}, paths, FakeRunner()) == ["beta"]
+    done = export.run(settings, data, {"alpha"}, paths, FakeRunner())
+    assert done == (["beta"], [])
 
 
 def test_missing_onion_hostname_names_the_server_and_nothing_is_exported(

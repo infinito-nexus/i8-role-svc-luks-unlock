@@ -9,7 +9,13 @@ case "$command" in
         echo "image ${5##*/}" >>"$SYSTEMCTL_LOG"
         ;;
     deploy-keys) echo "{\"removed\": [], \"lost\": $LOST_SERVERS}" ;;
-    export) echo '{"changed": [], "removed": []}' ;;
+    export)
+        echo "{\"changed\": $CHANGED_SERVERS, \"removed\": []}"
+        if [ -n "$EXPORT_COMPLAINT" ]; then
+            echo "$EXPORT_COMPLAINT" >&2
+            exit 1
+        fi
+        ;;
     register-watcher)
         if [ "$last" = "$REVOKED_KEY" ]; then
             echo "revoked" >&2

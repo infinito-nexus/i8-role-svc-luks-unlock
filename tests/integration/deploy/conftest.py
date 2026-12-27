@@ -28,9 +28,10 @@ class Deploy:
         self.root, self.raw, self.role = root, raw, REPO
         self.log = root / "systemctl.log"
         self.lost: list[str] = []
+        self.exported: list[str] = []
         self.offline: list[str] = []
         self.hostile: list[str] = []
-        self.broken = self.revoked = ""
+        self.broken = self.revoked = self.complaint = ""
         self.changes = 0
         self.variables = {
             "LUKS_UNLOCK_TOR_USER": "root",
@@ -81,6 +82,8 @@ class Deploy:
             "STARTS": str(self.root / "starts"),
             "SYSTEMD_DIR": self.variables["LUKS_UNLOCK_SYSTEMD_DIR"],
             "LOST_SERVERS": json.dumps(self.lost),
+            "CHANGED_SERVERS": json.dumps(self.exported),
+            "EXPORT_COMPLAINT": self.complaint,
             "BROKEN_COMMAND": self.broken,
             "REVOKED_KEY": self.revoked,
             "INSTALLED": str(self.root / "installed"),
