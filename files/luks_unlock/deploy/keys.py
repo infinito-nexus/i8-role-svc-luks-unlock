@@ -1,13 +1,17 @@
 import shutil
 from pathlib import Path
 
-from luks_unlock import storage
+from luks_unlock import fields, storage
 from luks_unlock.deploy import keygen, wireguard
 from luks_unlock.deploy.layout import TRANSPORT_FILES, WATCHER_FILES, Layout
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.settings import Server, Settings
 
 Runner = keygen.Runner
+ADVICE = (
+    "Repair the storage, then deploy again: the deploy deletes the files of lost "
+    "servers and writes those of active ones itself."
+)
 CREDENTIALS = {"wireguard": "wireguard.key", "tor": "client_auth.key"}
 
 
@@ -58,26 +62,19 @@ def kill_switch(layout: Layout, lost: set[str], runner: Runner) -> list[Path]:
 
 def take_exports(layout: Layout, lost: set[str]) -> tuple[list[Path], list[str]]:
     removed, left = [], []
-    for server in sorted(lost & layout.known()):
-        for path in layout.exports_of(server):
-            try:
-                removed += _delete([path])
-            except OSError as exc:
-                left.append(f"{path} ({exc.strerror})")
+    named = [name for name in sorted(lost) if fields.NAME.fullmatch(name)]
+    for path in [path for name in named for path in layout.export_paths(name)]:
+        try:
+            removed += _delete([path])
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            left.append(f"{path} cannot be deleted: {exc.strerror}.")
     return removed, left
 
 
-def refuse_left(left: list[str], written: list[str]) -> None:
-    if not left:
-        return
-    copy = (
-        f" New files of {', '.join(written)} were written; copy them now, the next "
-        "deploy does not name them again."
-    )
-    raise LuksUnlockError(
-        f"Files of lost servers cannot be deleted: {', '.join(left)}. Delete them "
-        f"by hand and deploy again.{copy if written else ''}"
-    )
+def advised(problems: list[str]) -> list[str]:
+    return [*problems, ADVICE] if problems else []
 
 
 def with_key(host: str, tpm2: bool, device: Path) -> str:

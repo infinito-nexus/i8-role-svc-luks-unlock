@@ -79,20 +79,27 @@ def advertisement(paths: Paths, server: str, runner: keygen.Runner) -> bytes:
 def _built(
     settings: Settings, server: str, paths: Paths, runner: keygen.Runner
 ) -> tuple[bytes, bytes]:
-    section = _section(settings, server, paths, runner)
-    config = transport.build(settings, server, section)
-    return config, advertisement(paths, server, runner)
+    try:
+        section = _section(settings, server, paths, runner)
+        config = transport.build(settings, server, section)
+        return config, advertisement(paths, server, runner)
+    except (OSError, ValueError) as exc:
+        raise LuksUnlockError(f"Files of {server} cannot be built: {exc}.") from exc
 
 
 def run(
     settings: Settings, data: dict, lost: set[str], paths: Paths, runner: keygen.Runner
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
     active = sorted(set(settings.servers) - lost)
     built = {server: _built(settings, server, paths, runner) for server in active}
-    changed = []
+    changed, failed = [], []
     for server, (content, signed) in built.items():
-        write_private(paths.layout.exported(server, "config"), content)
-        write_private(paths.layout.exported(server, "advertisement"), signed)
+        try:
+            write_private(paths.layout.exported(server, "config"), content)
+            write_private(paths.layout.exported(server, "advertisement"), signed)
+        except OSError as exc:
+            failed.append(f"Files of {server} cannot be written: {exc.strerror}.")
+            continue
         if events.on_export(data, server, transport.record(settings, server, content)):
             changed.append(server)
-    return changed
+    return changed, failed

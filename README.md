@@ -151,7 +151,9 @@ A server is lost while its inventory `lost` flag is set or the watcher wrote
 a lost mark after a tamper report. The next deploy starts with its Tang keys: it
 deletes them, so the old binding cannot be recovered, and takes the server out of
 the running tunnel. Its peers and client keys go later in the same deploy, the
-files exported for this server go last. To clear a mark after unsetting the flag:
+files exported for this server go last. When one of them cannot be deleted, the
+other servers still get theirs and the deploy ends with an error: repair the
+storage and deploy again. To clear a mark after unsetting the flag:
 
 ```sh
 luks-unlock clear-lost --settings /etc/luks-unlock/settings.json \
@@ -162,7 +164,10 @@ luks-unlock clear-lost --settings /etc/luks-unlock/settings.json \
 
 The command refuses while the inventory flag is still set, and until a deploy
 has taken the old keys and exported files away: otherwise the next one would keep
-them.
+them. A server that only the inventory flag marked needs no command, but its keys
+are new only if a deploy ran while the flag was set. The next deploy replaces
+its old files before it asks you to copy anything, and ends with an error when it
+cannot.
 
 The lost marks stand in `/var/lib/luks-unlock/state.json`. When that file is gone,
 the deploy stops instead of starting without them. Put it back from a backup, and

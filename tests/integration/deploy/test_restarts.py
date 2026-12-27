@@ -20,6 +20,19 @@ def services(deploy):
     return held | deploy.run("tang", "tang/services.yml")
 
 
+def test_new_files_are_named_before_the_deploy_ends_for_a_file_that_stays(
+    deploy, capsys
+):
+    deploy.exported = ["beta"]
+    deploy.complaint = "alpha.transport.json stays"
+    deploy.run("tang", "tang/channel.yml")
+    capsys.readouterr()
+    deploy.run("tang", "tang/services.yml", fails=True)
+    named, _, stopped = capsys.readouterr().out.partition(deploy.complaint)
+    assert "Transport config changed for beta" in named
+    assert "failed=1" in stopped
+
+
 @pytest.fixture
 def tunnel(deploy):
     deploy.write("lib/wg-up.sh")

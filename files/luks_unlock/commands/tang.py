@@ -3,6 +3,7 @@ import json
 import time
 from functools import partial
 from pathlib import Path
+from typing import NoReturn
 
 from luks_unlock import runner
 from luks_unlock import settings as settings_module
@@ -32,26 +33,27 @@ def _lost_now(args: argparse.Namespace) -> tuple[settings_module.Settings, set[s
 
 
 def _take_without_the_state(
-    args: argparse.Namespace, loaded: settings_module.Settings
-) -> None:
+    args: argparse.Namespace, loaded: settings_module.Settings, cause: str
+) -> NoReturn:
     marks = state.marked(args.state) | notes.pending(args.state)
     layout, found = _layout(args), state.flagged(loaded) | marks
     keys.kill_switch(layout, found, runner.run)
     _, left = keys.take_exports(layout, found)
-    keys.refuse_left(left, [])
+    raise LuksUnlockError(" ".join([cause, *keys.advised(left)]))
 
 
 def init_state(args: argparse.Namespace) -> None:
     layout = _layout(args)
     if not args.state.exists() and (layout.key_owners() or layout.known()):
-        _take_without_the_state(args, settings_module.load(args.settings))
-        raise LuksUnlockError(
+        _take_without_the_state(
+            args,
+            settings_module.load(args.settings),
             f"State file {args.state} is gone, and with it every lost mark of a tamper "
             "report, but this host still knows servers. Put the file back from a "
             "backup, and set lost for every server that was reported since. When there "
             "is none, set lost for every server that was ever reported and deploy: "
             "that takes their keys and stops here once more. Then run "
-            f"`luks-unlock new-state --state {args.state}` and deploy again."
+            f"`luks-unlock new-state --state {args.state}` and deploy again.",
         )
     new_state(args)
 
@@ -72,9 +74,8 @@ def deploy_keys(args: argparse.Namespace) -> None:
     try:
         notes.recover(args.state, partial(effects.tell, loaded, runner=runner.run))
         _, found = _lost_now(args)
-    except state.DamageError:
-        _take_without_the_state(args, loaded)
-        raise
+    except state.DamageError as exc:
+        _take_without_the_state(args, loaded, str(exc))
     removed = keys.deploy(_layout(args), loaded, found, args.tpm_device, runner.run)
     print(json.dumps({"lost": sorted(found), "removed": [str(p) for p in removed]}))
 
@@ -103,13 +104,20 @@ def render_peers(args: argparse.Namespace) -> None:
 
 def export_configs(args: argparse.Namespace) -> None:
     paths = export.Paths(_layout(args), args.onions, args.tangd)
-    with state.locked(args.state) as data:
-        loaded = settings_module.load(args.settings)
-        found = state.lost(loaded, data)
-        removed, left = keys.take_exports(paths.layout, found)
-        changed = export.run(loaded, data, found, paths, runner.run)
+    problems: list[str] = []
+    try:
+        with state.locked(args.state) as data:
+            loaded = settings_module.load(args.settings)
+            found = state.lost(loaded, data)
+            removed, left = keys.take_exports(paths.layout, found)
+            problems += left
+            changed, failed = export.run(loaded, data, found, paths, runner.run)
+            problems += failed
+    except LuksUnlockError as exc:
+        raise LuksUnlockError(" ".join([str(exc), *keys.advised(problems)])) from exc
     print(json.dumps({"changed": changed, "removed": [str(p) for p in removed]}))
-    keys.refuse_left(left, changed)
+    if problems:
+        raise LuksUnlockError(" ".join(keys.advised(problems)))
 
 
 def watcher_onion(args: argparse.Namespace) -> None:
