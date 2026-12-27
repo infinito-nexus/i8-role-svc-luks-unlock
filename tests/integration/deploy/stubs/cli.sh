@@ -4,6 +4,10 @@ command="$1"
 for last; do :; done
 test "$command" != "$BROKEN_COMMAND"
 case "$command" in
+    check-initramfs)
+        test -f "$5"
+        echo "image ${5##*/}" >>"$SYSTEMCTL_LOG"
+        ;;
     deploy-keys) echo "{\"removed\": [], \"lost\": $LOST_SERVERS}" ;;
     export) echo '{"changed": [], "removed": []}' ;;
     register-watcher)

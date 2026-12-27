@@ -57,7 +57,7 @@ def test_exported_file_that_is_left_alone_goes_too(paths, left):
     shutil.rmtree(paths.layout.keys)
     alone = paths.layout.exported("alpha", left)
     export.write_private(alone, b"{}")
-    assert keys.take_exports(paths.layout, {"alpha", ""}) == [alone]
+    assert keys.take_exports(paths.layout, {"alpha", ""}) == ([alone], [])
     assert paths.layout.held("alpha") == []
 
 

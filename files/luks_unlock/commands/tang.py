@@ -37,7 +37,8 @@ def _take_without_the_state(
     marks = state.marked(args.state) | notes.pending(args.state)
     layout, found = _layout(args), state.flagged(loaded) | marks
     keys.kill_switch(layout, found, runner.run)
-    keys.take_exports(layout, found)
+    _, left = keys.take_exports(layout, found)
+    keys.refuse_left(left, [])
 
 
 def init_state(args: argparse.Namespace) -> None:
@@ -101,13 +102,14 @@ def render_peers(args: argparse.Namespace) -> None:
 
 
 def export_configs(args: argparse.Namespace) -> None:
-    loaded = settings_module.load(args.settings)
     paths = export.Paths(_layout(args), args.onions, args.tangd)
     with state.locked(args.state) as data:
+        loaded = settings_module.load(args.settings)
         found = state.lost(loaded, data)
-        removed = keys.take_exports(paths.layout, found)
+        removed, left = keys.take_exports(paths.layout, found)
         changed = export.run(loaded, data, found, paths, runner.run)
     print(json.dumps({"changed": changed, "removed": [str(p) for p in removed]}))
+    keys.refuse_left(left, changed)
 
 
 def watcher_onion(args: argparse.Namespace) -> None:

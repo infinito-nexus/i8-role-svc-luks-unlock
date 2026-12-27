@@ -46,6 +46,7 @@ LUKS_UNLOCK_TOR_AUTH_DIR: "{{ [LUKS_UNLOCK_TOR_CLIENT_DIR, 'onion_auth'] | path_
 LUKS_UNLOCK_TOR_SOCKS: "{{ [LUKS_UNLOCK_TOR_CLIENT_DIR, 'socks'] | path_join }}"
 LUKS_UNLOCK_PROBE_CONFIG: "{{ [LUKS_UNLOCK_ETC_DIR, 'probe.json'] | path_join }}"
 LUKS_UNLOCK_PROBE_INTERVAL: "30s"
+LUKS_UNLOCK_BOOT_DIRS: ["/boot", "/boot/firmware"]
 LUKS_UNLOCK_INITRAMFS_BY_FAMILY:
   Archlinux:
     lister: "lsinitcpio"
