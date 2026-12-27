@@ -56,9 +56,28 @@ def kill_switch(layout: Layout, lost: set[str], runner: Runner) -> list[Path]:
     return removed
 
 
-def take_exports(layout: Layout, lost: set[str]) -> list[Path]:
-    known = sorted(lost & layout.known())
-    return [path for server in known for path in _delete(layout.exports_of(server))]
+def take_exports(layout: Layout, lost: set[str]) -> tuple[list[Path], list[str]]:
+    removed, left = [], []
+    for server in sorted(lost & layout.known()):
+        for path in layout.exports_of(server):
+            try:
+                removed += _delete([path])
+            except OSError as exc:
+                left.append(f"{path} ({exc.strerror})")
+    return removed, left
+
+
+def refuse_left(left: list[str], written: list[str]) -> None:
+    if not left:
+        return
+    copy = (
+        f" New files of {', '.join(written)} were written; copy them now, the next "
+        "deploy does not name them again."
+    )
+    raise LuksUnlockError(
+        f"Files of lost servers cannot be deleted: {', '.join(left)}. Delete them "
+        f"by hand and deploy again.{copy if written else ''}"
+    )
 
 
 def with_key(host: str, tpm2: bool, device: Path) -> str:
@@ -174,7 +193,7 @@ def deploy(
 def _in_use(layout: Layout, settings: Settings, own: Path) -> set[str]:
     files = set(layout.host_public().parent.glob("*.key"))
     for name in settings.servers:
-        for folder in layout.held(name):
+        for folder in layout.key_folders(name):
             files.update(folder.glob("*.pub"), folder.glob("*.auth"))
     probes = {probe.watcher_public_key for probe in settings.probes.values()}
     return probes | {_read(path) for path in files - {own}}

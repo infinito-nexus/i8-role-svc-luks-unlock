@@ -1,0 +1,52 @@
+---
+- name: "🔍 Find what is named like an initramfs image of this server"
+  ansible.builtin.find:
+    paths: "{{ LUKS_UNLOCK_BOOT_DIRS }}"
+    patterns: "{{ LUKS_UNLOCK_INITRAMFS.patterns }}"
+    file_type: any
+  register: luks_unlock_named
+
+- name: "🔗 Look at what each of these names leads to"
+  ansible.builtin.stat:
+    path: "{{ named.path }}"
+    follow: true
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  loop: "{{ luks_unlock_named.files }}"
+  loop_control:
+    loop_var: named
+    label: "{{ named.path }}"
+  register: luks_unlock_followed
+
+- name: "🧾 Leave out the folders and keep the links that lead nowhere"
+  ansible.builtin.set_fact:
+    luks_unlock_images: >-
+      {{ (luks_unlock_followed.results | rejectattr('stat.exists') | list
+          + luks_unlock_followed.results | selectattr('stat.exists')
+          | rejectattr('stat.isdir') | list)
+         | map(attribute='named.path') | list }}
+
+- name: "⛔ Stop when there is no initramfs image to look into"
+  ansible.builtin.assert:
+    that: luks_unlock_images | length > 0
+    fail_msg: >-
+      No file in {{ LUKS_UNLOCK_BOOT_DIRS | join(' or ') }} matches
+      {{ LUKS_UNLOCK_INITRAMFS.patterns | join(' or ') }}, so nothing proves that
+      the watcher key stays out of the initramfs of this server.
+
+- name: "🔍 Prove no initramfs image carries the watcher key"
+  ansible.builtin.command:
+    argv:
+      - "{{ LUKS_UNLOCK_CLI }}"
+      - check-initramfs
+      - --dir
+      - "{{ LUKS_UNLOCK_WATCHER_KEY_DIR }}"
+      - --image
+      - "{{ image }}"
+      - --lister
+      - "{{ LUKS_UNLOCK_INITRAMFS.lister }}"
+  loop: "{{ luks_unlock_images }}"
+  loop_control:
+    loop_var: image
+  changed_when: false

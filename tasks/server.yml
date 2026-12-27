@@ -59,36 +59,5 @@
     enabled: true
     daemon_reload: true
 
-- name: "🔍 Find the initramfs images of this server"
-  ansible.builtin.find:
-    paths:
-      - /boot
-      - /boot/firmware
-    patterns: "{{ LUKS_UNLOCK_INITRAMFS.patterns }}"
-    file_type: any
-  register: luks_unlock_images
-
-- name: "⛔ Stop when there is no initramfs image to look into"
-  ansible.builtin.assert:
-    that: luks_unlock_images.files | rejectattr('isdir') | list | length > 0
-    fail_msg: >-
-      No file in /boot or /boot/firmware matches
-      {{ LUKS_UNLOCK_INITRAMFS.patterns | join(' or ') }}, so nothing proves that
-      the watcher key stays out of the initramfs of this server.
-
-- name: "🔍 Prove no initramfs image carries the watcher key"
-  ansible.builtin.command:
-    argv:
-      - "{{ LUKS_UNLOCK_CLI }}"
-      - check-initramfs
-      - --dir
-      - "{{ LUKS_UNLOCK_WATCHER_KEY_DIR }}"
-      - --image
-      - "{{ image.path }}"
-      - --lister
-      - "{{ LUKS_UNLOCK_INITRAMFS.lister }}"
-  loop: "{{ luks_unlock_images.files | rejectattr('isdir') | list }}"
-  loop_control:
-    loop_var: image
-    label: "{{ image.path }}"
-  changed_when: false
+- name: "🔍 Look for the watcher key in the initramfs images of this server"
+  ansible.builtin.include_tasks: initramfs.yml

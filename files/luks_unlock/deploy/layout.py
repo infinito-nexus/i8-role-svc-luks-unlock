@@ -50,8 +50,11 @@ class Layout:
     def halves(self, server: str) -> list[Path]:
         return _existing(self.public / "peers" / server, self.public / "tor" / server)
 
+    def key_folders(self, server: str) -> list[Path]:
+        return self.private(server) + self.halves(server)
+
     def held(self, server: str) -> list[Path]:
-        return self.private(server) + self.halves(server) + self.exports_of(server)
+        return self.key_folders(server) + self.exports_of(server)
 
     def key_owners(self) -> set[str]:
         halves = [self.public / name for name in ("peers", "tor", "revoked")]
