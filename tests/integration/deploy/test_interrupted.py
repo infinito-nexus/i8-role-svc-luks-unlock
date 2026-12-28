@@ -10,7 +10,7 @@ from luks_unlock.watcher import state
 from tests.integration.render import REPO
 from tests.unit.conftest import FakeRunner
 
-LIVE = str(REPO / "tests/integration/deploy/stubs/live.sh")
+LIVE = str(REPO / "tests/integration/deploy/stubs/_live.sh")
 HINT = "Transport config changed for"
 
 
@@ -69,6 +69,20 @@ def test_deploy_that_fails_for_a_file_names_that_server_only_afterwards(
     blocked.rmdir()
     assert f"{HINT} alpha." in keyhost(cut_after="", fails="")
     assert HINT not in keyhost(cut_after="", fails="")
+
+
+def test_deploy_names_open_hints_before_it_fails_for_a_server_that_cannot_be_built(
+    deploy, keyhost
+):
+    interrupt(deploy, keyhost)
+    hostname = deploy.root / "tor" / "luks-unlock-beta-tang" / "hostname"
+    address = hostname.read_text()
+    hostname.unlink()
+    named, _, stopped = keyhost(cut_after="", fails=True).partition("Onion hostname")
+    assert f"{HINT} alpha." in named
+    assert "failed=1" in stopped
+    hostname.write_text(address)
+    assert f"{HINT} beta." in keyhost(cut_after="", fails="")
 
 
 def test_hint_is_shown_before_the_deploy_notes_that_it_was(deploy, keyhost):

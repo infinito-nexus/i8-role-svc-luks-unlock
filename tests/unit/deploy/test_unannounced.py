@@ -1,6 +1,9 @@
 import json
 
+import pytest
 from luks_unlock import cli
+from luks_unlock.deploy import keys
+from luks_unlock.watcher import events, state
 
 
 def exported(host, capsys):
@@ -76,15 +79,88 @@ def test_late_note_of_an_older_config_brings_no_hint_back(host, capsys):
     assert exported(host, capsys) == {}
 
 
-def test_state_of_the_version_before_names_every_server_once(host, capsys):
+def old_version(host, added):
     path = host.folder / "state"
     kept = json.loads(path.read_text())
-    older = {name: part for name, part in kept.items() if name != "announced"}
-    path.write_text(json.dumps(older))
+    for name, entry in kept["history"].items():
+        kept["history"][name] = {part: entry[part] for part in ("entries", "active")}
+    path.write_text(json.dumps(kept | added))
+
+
+def test_state_of_the_version_before_names_every_unconfirmed_server_once(host, capsys):
+    announce(host, exported(host, capsys))
+    old_version(host, {})
     first = exported(host, capsys)
     assert set(first) == {"alpha", "beta"}
     announce(host, first)
     assert exported(host, capsys) == {}
+
+
+def confirm(host, server):
+    with state.locked(host.folder / "state") as data:
+        latest = data["history"][server]["entries"][-1]["sha256"]
+        events.on_confirm(data, server, latest, 1000.0)
+
+
+def test_first_deploy_after_the_upgrade_leaves_out_a_confirmed_server(host, capsys):
+    confirm(host, "alpha")
+    old_version(host, {})
+    assert set(exported(host, capsys)) == {"beta"}
+
+
+def test_note_of_the_version_before_ends_no_hint_after_a_return_to_it(host, capsys):
+    first = exported(host, capsys)
+    announce(host, first)
+    history = json.loads((host.folder / "state").read_text())["history"]
+    noted = {name: entry["entries"][-1]["sha256"] for name, entry in history.items()}
+    old_version(host, {"announced": noted})
+    assert set(exported(host, capsys)) == {"alpha", "beta"}
+    assert "announced" not in json.loads((host.folder / "state").read_text())
+
+
+def test_late_note_does_not_end_the_hint_for_the_same_config_exported_again(
+    host, capsys
+):
+    first = exported(host, capsys)
+    change_alpha(host)
+    exported(host, capsys)
+    host.raw["servers"]["alpha"]["window_minutes"] -= 1
+    host.flag(lost=False)
+    exported(host, capsys)
+    announce(host, first)
+    assert set(exported(host, capsys)) == {"alpha"}
+
+
+@pytest.mark.parametrize(
+    "wrong", ["[]", '["alpha"]', "null", '"alpha"', "no\njson", '{"alpha": null}']
+)
+def test_note_that_names_no_export_is_named_in_one_line(host, capsys, wrong):
+    capsys.readouterr()
+    argv = ["mark-announced", "--state", host.path("state"), "--shown", wrong]
+    assert cli.main(argv) == 1
+    said = capsys.readouterr().err
+    assert said.count("\n") == 1
+    assert repr(wrong) in said
+
+
+def test_note_for_a_server_that_is_gone_changes_nothing(host, capsys):
+    open_hints = exported(host, capsys)
+    announce(host, {"gamma": "sha"})
+    assert exported(host, capsys) == open_hints
+
+
+def test_server_that_cannot_be_built_holds_back_no_open_hint(host, capsys):
+    hostname = host.folder / "onions" / "luks-unlock-beta-tang" / "hostname"
+    address = hostname.read_text()
+    hostname.unlink()
+    capsys.readouterr()
+    assert host.export() == 1
+    printed = capsys.readouterr()
+    assert set(json.loads(printed.out)["unannounced"]) == {"alpha"}
+    assert "Onion hostname" in printed.err
+    assert keys.ADVICE not in printed.err
+    hostname.write_text(address)
+    assert set(exported(host, capsys)) == {"alpha", "beta"}
 
 
 def test_lost_server_is_not_named(host, capsys):

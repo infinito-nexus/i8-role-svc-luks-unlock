@@ -113,6 +113,9 @@
   ansible.builtin.include_tasks: tang/tor.yml
   when: LUKS_UNLOCK_TOR_SERVERS | length > 0
 
+- name: "🧹 Delete what the onion services of lost or gone servers left"
+  ansible.builtin.include_tasks: tang/onions.yml
+
 - name: "🔐 Deploy one Tang instance per active server"
   ansible.builtin.include_tasks: tang/instance.yml
   loop: "{{ LUKS_UNLOCK_ACTIVE_SERVERS }}"

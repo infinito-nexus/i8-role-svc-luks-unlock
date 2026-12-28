@@ -3,6 +3,7 @@ import pytest
 ALPHA, BETA = "luks-unlock-tang-alpha.socket", "luks-unlock-tang-beta.socket"
 TOR = "luks-unlock-tor.service"
 PACKAGED = "tangd.socket"
+KINDS = ("tang", "watcher")
 
 
 def stopped(deploy, lost):
@@ -31,6 +32,38 @@ def test_server_that_left_the_inventory_leaves_nothing_running(deploy):
     left_behind(deploy, ALPHA, BETA, TOR)
     del deploy.raw["servers"]["beta"]
     assert stopped(deploy, []) - {PACKAGED} == {BETA, TOR}
+
+
+def onion_folders(deploy, *names):
+    folders = {f"luks-unlock-{name}-{kind}" for name in names for kind in KINDS}
+    for folder in folders:
+        deploy.write(f"tor/{folder}/hs_ed25519_secret_key", "key")
+        deploy.write(f"tor/{folder}/authorized_clients/client.auth", "client")
+    return folders
+
+
+def onions_after(deploy, lost):
+    deploy.run("tang", "tang/onions.yml", luks_unlock_lost=lost)
+    return {path.name for path in (deploy.root / "tor").iterdir()}
+
+
+@pytest.mark.parametrize("lost", [["beta"], []], ids=["lost", "gone"])
+def test_the_onion_keys_and_clients_of_such_a_server_are_deleted(deploy, lost):
+    servers = deploy.raw["servers"]
+    new = {"lan_address": "192.168.1.12", "mac": "aa:bb:cc:dd:ee:03", "tang_port": 7503}
+    servers["beta-tang"] = servers["beta"] | new
+    onion_folders(deploy, "beta")
+    kept = onion_folders(deploy, "beta-tang")
+    deploy.write("tor/data/lock")
+    if not lost:
+        del servers["beta"]
+    assert onions_after(deploy, lost) == {"data", *kept}
+
+
+def test_a_healthy_server_that_uses_wireguard_now_keeps_its_onion_keys(deploy):
+    assert deploy.raw["servers"]["alpha"]["transport"] == "wireguard"
+    kept = onion_folders(deploy, "alpha")
+    assert onions_after(deploy, []) == kept
 
 
 def test_the_socket_of_the_tang_package_does_not_listen(deploy):

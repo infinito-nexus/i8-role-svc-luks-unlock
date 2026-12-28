@@ -28,9 +28,7 @@ def watcher(deploy):
     return deploy
 
 
-def test_new_files_are_named_before_the_deploy_ends_for_a_file_that_stays(
-    watcher, capsys
-):
+def stopped_by_a_file_that_stays(watcher, capsys):
     watcher.exported = ["beta"]
     watcher.complaint = "alpha.transport.json stays"
     firewall(watcher)
@@ -38,19 +36,22 @@ def test_new_files_are_named_before_the_deploy_ends_for_a_file_that_stays(
     capsys.readouterr()
     watcher.run("tang", "tang/services.yml", fails=True)
     named, _, stopped = capsys.readouterr().out.partition(watcher.complaint)
+    return named, stopped
+
+
+def test_new_files_are_named_before_the_deploy_ends_for_a_file_that_stays(
+    watcher, capsys
+):
+    named, stopped = stopped_by_a_file_that_stays(watcher, capsys)
     assert "Transport config changed for beta" in named
     assert "failed=1" in stopped
 
 
 def test_file_that_stays_is_named_although_the_note_of_the_hint_fails(watcher, capsys):
-    watcher.exported = ["beta"]
-    watcher.complaint = "alpha.transport.json stays"
     watcher.broken = "mark-announced"
-    firewall(watcher)
-    watcher.run("tang", "tang/channel.yml")
-    capsys.readouterr()
-    watcher.run("tang", "tang/services.yml", fails=True)
-    assert watcher.complaint in capsys.readouterr().out
+    named, stopped = stopped_by_a_file_that_stays(watcher, capsys)
+    assert "Transport config changed for beta" in named
+    assert "failed=2" in stopped
 
 
 @pytest.fixture

@@ -11,6 +11,8 @@ WG = {"config": "[Interface]\nPrivateKey = x\n"}
 def test_config_carries_relay_and_timing_of_the_server(settings):
     document = json.loads(transport.build(settings, "alpha", WG))
     assert document["relay_address"] == "192.168.1.2"
+    assert document["window_minutes"] == 10
+    assert document["grace_minutes"] == 5
     assert document["retry_seconds"] == 60
     assert document["wireguard"] == WG
 

@@ -1,15 +1,16 @@
+from dataclasses import replace
+
 from luks_unlock.policy import history
 
 A = history.Entry("a" * 64, 60)
 B = history.Entry("b" * 64, 300)
 C = history.Entry("c" * 64, 30)
-EMPTY = history.History(entries=(), active=False)
 
 
 def exported(*entries):
-    current = EMPTY
+    current = history.EMPTY
     for entry in entries:
-        current, _ = history.export(current, entry)
+        current, _ = history.export(current, entry, entry.sha256[:1])
     return current
 
 
@@ -21,14 +22,14 @@ def test_unconfirmed_server_keeps_every_export_and_raises_to_longest_retry():
 
 def test_repeated_latest_export_is_unchanged():
     current = exported(A)
-    again, changed = history.export(current, A)
+    again, changed = history.export(current, A, "later")
     assert not changed
     assert again == current
 
 
 def test_confirmation_of_latest_lowers_to_configured_values():
     confirmed = history.confirm(exported(B, C), C.sha256)
-    assert confirmed == history.History(entries=(C,), active=True)
+    assert confirmed == replace(history.EMPTY, entries=(C,), active=True, export="c")
     assert history.timing(confirmed, 600, 300) == (600, 300)
 
 

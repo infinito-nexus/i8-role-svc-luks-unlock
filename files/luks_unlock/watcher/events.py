@@ -1,3 +1,5 @@
+import secrets
+
 from luks_unlock.policy import decision, history, presence, window
 from luks_unlock.policy.outcome import Alarm, Outcome, merge, outcome
 from luks_unlock.settings import Server, Settings
@@ -8,7 +10,7 @@ ANNOUNCE_SECONDS = 60
 
 def _history(data: dict, server: str) -> history.History:
     if server not in data["history"]:
-        return history.History(entries=(), active=False)
+        return history.EMPTY
     return history.from_dict(data["history"][server])
 
 
@@ -191,25 +193,27 @@ def on_confirm(data: dict, server: str, sha256: str, now: float) -> Outcome:
 
 
 def on_export(data: dict, server: str, entry: history.Entry) -> bool:
-    updated, changed = history.export(_history(data, server), entry)
+    updated, changed = history.export(
+        _history(data, server), entry, secrets.token_hex(8)
+    )
     data["history"][server] = history.to_dict(updated)
-    if changed and server in data[state.ANNOUNCED]:
-        del data[state.ANNOUNCED][server]
     return changed
 
 
 def unannounced(data: dict, servers: list[str]) -> dict[str, str]:
+    kept = {server: _history(data, server) for server in servers}
     return {
-        server: entry.sha256
-        for server in servers
-        for entry in _history(data, server).entries[-1:]
-        if (server, entry.sha256) not in data[state.ANNOUNCED].items()
+        server: found.export
+        for server, found in kept.items()
+        if found.export and not found.shown and not history.settled(found)
     }
 
 
 def on_announced(data: dict, shown: dict[str, str]) -> None:
-    current = unannounced(data, list(shown))
-    data[state.ANNOUNCED].update(current.items() & shown.items())
+    for server, export in shown.items():
+        if server in data["history"]:
+            updated = history.show(_history(data, server), export)
+            data["history"][server] = history.to_dict(updated)
 
 
 def on_served(data: dict, server: str, now: float) -> Outcome:

@@ -134,6 +134,16 @@ def test_crowd_of_one_sender_takes_no_place_from_one_that_came_first(doors):
     assert answered(early)
 
 
+def test_the_oldest_connection_of_the_crowd_makes_room(doors):
+    oldest, *younger = [doors.knock(0) for _ in range(PLACES)]
+    doors.turn(PLACES)
+    assert oldest.recv(1) == b""
+    for client in younger:
+        client.sendall(REBOOT)
+    doors.turn(len(younger))
+    assert all(answered(client) for client in younger)
+
+
 def test_message_that_has_arrived_is_not_dropped_for_a_newcomer(doors):
     first, *_ = [doors.knock(0) for _ in range(PLACES)]
     doors.turn(PLACES - 1)
