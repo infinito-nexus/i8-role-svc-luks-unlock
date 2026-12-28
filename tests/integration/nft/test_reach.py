@@ -76,7 +76,9 @@ def test_without_a_window_nobody_reaches_a_tang_port(lab):
 def test_a_window_opens_one_path_of_one_server(lab, source, other):
     open_path(lab, source, ALPHA)
     assert lab.reaches(source, TANG, ALPHA)
+    assert packets(lab, "log") == 0
     assert not lab.reaches(other, TANG, ALPHA)
+    assert packets(lab, "log") == 1
     assert not lab.reaches(source, TANG, BETA)
     assert not lab.reaches(WATCHER, TANG, ALPHA)
 

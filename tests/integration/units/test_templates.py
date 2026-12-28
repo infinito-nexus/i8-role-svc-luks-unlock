@@ -92,6 +92,22 @@ def test_every_watcher_onion_leads_to_the_socket_of_its_own_server(raw):
     assert held == [file for _, file in onions]
 
 
+def test_every_tang_onion_leads_to_the_instance_of_its_own_server(raw):
+    other = {"tang_port": 7503, "lan_address": "192.168.1.12"}
+    raw["servers"]["gamma"] = raw["servers"]["beta"] | other
+    files = examples.key_host(raw)
+    onions = re.findall(r"-(\w+)-tang\nHiddenServicePort (\d+) (\S+)\n", files["torrc"])
+    assert onions == [
+        ("beta", "7502", "10.77.0.1:7502"),
+        ("gamma", "7503", "10.77.0.1:7503"),
+    ]
+    for name, _, target in onions:
+        listens = files[f"luks-unlock-tang-{name}.socket"].splitlines()
+        assert [line for line in listens if line.startswith("Listen")] == [
+            f"ListenStream={target}"
+        ]
+
+
 def test_the_role_reads_its_own_json_files(raw, tmp_path):
     target, config = tmp_path / "target.json", tmp_path / "probe.json"
     server = examples.server(raw)

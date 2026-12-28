@@ -53,6 +53,19 @@ def test_new_seal_is_refused_while_any_key_of_the_old_one_is_left(
         keys.deploy(layout, tpm_settings(raw), set(), tmp_path, FakeRunner())
 
 
+def test_new_seal_stops_after_the_kill_switch_and_makes_no_key(
+    raw, settings, layout, tmp_path, runner
+):
+    keys.deploy(layout, settings, set(), tmp_path, FakeRunner())
+    before = set(layout.keys.rglob("*.cred"))
+    with pytest.raises(LuksUnlockError, match="sealed with host"):
+        keys.deploy(layout, tpm_settings(raw), {"alpha"}, tmp_path, runner)
+    taken = {path for path in before if "alpha" in path.parts}
+    assert taken
+    assert set(layout.keys.rglob("*.cred")) == before - taken
+    assert with_keys(runner) == set()
+
+
 def test_new_seal_that_broke_off_after_the_old_keys_went_goes_on(
     raw, settings, layout, tmp_path, runner
 ):

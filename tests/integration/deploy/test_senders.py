@@ -1,6 +1,12 @@
 import json
 import stat
+import sys
 from pathlib import Path
+
+import pytest
+from luks_unlock.watcher import state
+
+from tests.integration.render import REPO
 
 
 def target(deploy):
@@ -41,3 +47,56 @@ def test_check_mode_of_a_probe_reaches_the_end(deploy):
     deploy.check = True
     assert deploy.run("home", "probe.yml") == set()
     assert not list((deploy.root / "etc").iterdir())
+
+
+@pytest.fixture
+def checked(deploy, monkeypatch, capsys):
+    monkeypatch.setenv("LIVE_PYTHON", sys.executable)
+    monkeypatch.setenv("PYTHONPATH", f"{REPO / 'files'}:{REPO}")
+    monkeypatch.setenv("CUT_AFTER", "")
+    deploy.run("beta", "server_tor.yml", LUKS_UNLOCK_TOR_USER="daemon")
+    state.init(deploy.root / "state" / "state.json")
+
+    def run(program, fails, check):
+        deploy.check = check
+        capsys.readouterr()
+        given = {
+            "LUKS_UNLOCK_CLI": str(REPO / "tests/integration/deploy/stubs" / program),
+            "LUKS_UNLOCK_TOR_USER": "daemon",
+        }
+        assert deploy.run("beta", "server_tor.yml", fails, **given) == set()
+        return " ".join(capsys.readouterr().out.split())
+
+    return run
+
+
+def test_check_mode_names_the_deploy_that_the_first_program_version_needs(
+    deploy, checked
+):
+    before = target(deploy)
+    assert "Deploy tang once" in checked("_older.sh", fails="", check=True)
+    assert deploy.changes == 0
+    assert target(deploy) == before
+
+
+def test_check_mode_still_stops_when_the_key_host_knows_no_onion(checked):
+    assert "Deploy tang once" not in checked("_live.sh", fails=True, check=True)
+
+
+@pytest.mark.parametrize(
+    ("program", "check"),
+    [("_live.sh", True), ("_live.sh", False), ("_older.sh", False)],
+    ids=["check mode", "deploy", "deploy with an older program"],
+)
+def test_server_with_a_lost_mark_keeps_its_sender(deploy, checked, program, check):
+    before = target(deploy)
+    with state.locked(deploy.root / "state" / "state.json") as data:
+        data["lost"]["beta"] = {"at": 1.0, "reason": "tamper report"}
+    assert "beta is marked lost" in checked(program, fails="", check=check)
+    assert deploy.changes == 0
+    assert target(deploy) == before
+
+
+def test_deploy_stops_when_the_key_host_lost_the_onion_of_a_healthy_server(checked):
+    said = checked("_live.sh", fails=True, check=False)
+    assert "luks-unlock-beta-watcher/hostname of beta is missing" in said

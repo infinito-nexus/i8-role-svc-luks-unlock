@@ -14,6 +14,12 @@ ADV_REQUEST = b"GET /adv HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\
 ONION = re.compile(rb"[a-z2-7]{56}\.onion")
 
 
+class UnbuiltError(LuksUnlockError):
+    def __init__(self, failed: dict[str, str]) -> None:
+        super().__init__(" ".join(failed.values()))
+        self.failed = failed
+
+
 @dataclass(frozen=True)
 class Paths:
     layout: Layout
@@ -87,11 +93,24 @@ def _built(
         raise LuksUnlockError(f"Files of {server} cannot be built: {exc}.") from exc
 
 
+def _all_built(
+    settings: Settings, lost: set[str], paths: Paths, runner: keygen.Runner
+) -> dict[str, tuple[bytes, bytes]]:
+    built, failed = {}, {}
+    for server in sorted(set(settings.servers) - lost):
+        try:
+            built[server] = _built(settings, server, paths, runner)
+        except LuksUnlockError as exc:
+            failed[server] = str(exc)
+    if failed:
+        raise UnbuiltError(failed)
+    return built
+
+
 def run(
     settings: Settings, data: dict, lost: set[str], paths: Paths, runner: keygen.Runner
 ) -> tuple[list[str], dict[str, str]]:
-    active = sorted(set(settings.servers) - lost)
-    built = {server: _built(settings, server, paths, runner) for server in active}
+    built = _all_built(settings, lost, paths, runner)
     changed, failed = [], {}
     for server, (content, signed) in built.items():
         try:

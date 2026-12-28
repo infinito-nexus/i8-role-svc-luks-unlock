@@ -65,8 +65,9 @@ def new_state(args: argparse.Namespace) -> None:
 
 
 def lost(args: argparse.Namespace) -> None:
-    _, found = _lost_now(args)
-    print(json.dumps(sorted(found)))
+    noted = notes.pending(args.state)
+    found = state.lost(settings_module.load(args.settings), state.read(args.state))
+    print(json.dumps(sorted(found | noted)))
 
 
 def deploy_keys(args: argparse.Namespace) -> None:
@@ -105,27 +106,45 @@ def render_peers(args: argparse.Namespace) -> None:
 def export_configs(args: argparse.Namespace) -> None:
     paths = export.Paths(_layout(args), args.onions, args.tangd)
     problems: list[str] = []
+    unbuilt: dict[str, str] = {}
     try:
         with state.locked(args.state) as data:
             loaded = settings_module.load(args.settings)
             found = state.lost(loaded, data)
             removed, left = keys.take_exports(paths.layout, found)
             problems += left
-            changed, failed = export.run(loaded, data, found, paths, runner.run)
+            try:
+                changed, failed = export.run(loaded, data, found, paths, runner.run)
+            except export.UnbuiltError as exc:
+                changed, failed, unbuilt = [], {}, exc.failed
             problems += failed.values()
             gone = [str(path) for path in removed]
-            whole = sorted(set(loaded.servers) - found - set(failed))
-            pending = events.unannounced(data, whole)
+            whole = set(loaded.servers) - found - set(failed) - set(unbuilt)
+            pending = events.unannounced(data, sorted(whole))
             said = {"changed": changed, "unannounced": pending, "removed": gone}
             print(json.dumps(said))
     except LuksUnlockError as exc:
-        raise LuksUnlockError(" ".join([str(exc), *keys.advised(problems)])) from exc
-    if problems:
-        raise LuksUnlockError(" ".join(keys.advised(problems)))
+        causes = [str(exc), *unbuilt.values(), *keys.advised(problems)]
+        raise LuksUnlockError(" ".join(causes)) from exc
+    if unbuilt or problems:
+        causes = [*unbuilt.values(), *keys.advised(problems)]
+        raise LuksUnlockError(" ".join(causes))
+
+
+def _shown(text: str) -> dict[str, str]:
+    try:
+        found = json.loads(text)
+    except (RecursionError, ValueError):
+        found = None
+    if not isinstance(found, dict) or None in found.values():
+        raise LuksUnlockError(
+            f"--shown needs the JSON object `unannounced` of the export, not {text!r}."
+        )
+    return found
 
 
 def mark_announced(args: argparse.Namespace) -> None:
-    shown = json.loads(args.shown)
+    shown = _shown(args.shown)
     with state.locked(args.state) as data:
         events.on_announced(data, shown)
 

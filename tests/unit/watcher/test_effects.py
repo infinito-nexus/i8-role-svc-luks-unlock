@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import UTC, datetime
 
 import pytest
 from luks_unlock import settings as settings_module
@@ -156,7 +157,10 @@ def test_longest_allowed_alarm_target_still_delivers_the_alarm(settings, runner)
 def test_alarm_goes_to_the_journal_and_the_alarm_unit(settings, runner, capsys):
     alarm = events.Alarm("alpha", "tamper report", NOW)
     effects.apply(settings, events.outcome([alarm]), runner)
-    assert "server=alpha" in capsys.readouterr().err
+    line = capsys.readouterr().err
+    assert "server=alpha" in line
+    assert f"at={datetime.fromtimestamp(NOW, UTC).isoformat()}" in line
+    assert "reason=tamper report" in line
     (start,) = runner.commands("systemctl", "start")
     assert start[-1].startswith("sys-ctl-alm-compose@")
     assert start[-1].endswith(".service")

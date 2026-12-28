@@ -45,10 +45,20 @@ and the link `current` there names the one in use. A deploy copies a new version
 beside it and switches the link. When it comes to its end without an error, it
 removes the old folder.
 
+A deploy that exports a new transport config names its server until one deploy has
+shown the hint, and leaves out a server that has confirmed its latest config. The first
+deploy after an upgrade, or after a return from an older version, therefore reminds you
+once of every server that has not confirmed yet.
+
 `ansible-playbook --check` shows which files a deploy would write and which units it
 would stop, and changes nothing. It does not say which units would start again, and
 not which keys, peers or exports would be new. A host needs one deploy before its
-first `--check`, and one more after it starts to use Tor.
+first `--check`, and one more after it starts to use Tor or is no longer lost. When the
+key host still runs a program that is too old to name an onion, `--check` says so for
+each server that uses Tor and goes on. The list of what would stop also counts a tamper report that the
+watcher could not write into the state file yet. The key host answers with the program
+of its last deploy, so an older one may still leave out such a report, and it may write
+its state file back in another form with the same content.
 
 ## Key custody
 
@@ -155,7 +165,11 @@ systemctl restart luks-unlock-watcher.service
 A server is lost while its inventory `lost` flag is set or the watcher wrote
 a lost mark after a tamper report. The next deploy starts with its Tang keys: it
 deletes them, so the old binding cannot be recovered, and takes the server out of
-the running tunnel. Its peers and client keys go later in the same deploy, the
+the running tunnel. Its peers, its client keys and the keys of its onions go later
+in the same deploy, so the server gets new onion addresses when it comes back. The
+keys of its onions also go when you take a server out of the inventory. A server that
+only the watcher marked can still be deployed; with Tor its sender then keeps the old
+address, which leads nowhere, until the mark is cleared. The
 files exported for this server go last. When one of them cannot be deleted, the
 other servers still get theirs and the deploy ends with an error: repair the
 storage and deploy again. To clear a mark after unsetting the flag:

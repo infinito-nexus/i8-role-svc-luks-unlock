@@ -1,41 +1,35 @@
+import re
+
 import pytest
 from luks_unlock import settings as settings_module
 from luks_unlock.errors import LuksUnlockError
 
+from tests.unit.conftest import RAW
+
+
+def every_setting(data, path):
+    for key, value in data.items():
+        yield (*path, key)
+        if isinstance(value, dict):
+            yield from every_setting(value, (*path, key))
+
 
 @pytest.mark.parametrize(
-    ("path", "key"),
+    "path",
     [
-        (("tang",), "services.luks-unlock.tang"),
-        (("tang", "tpm2"), "services.luks-unlock.tang.tpm2"),
-        (
-            ("tang", "watcher_max_pending"),
-            "services.luks-unlock.tang.watcher_max_pending",
-        ),
-        (("alarm_target",), "services.luks-unlock.alarm_target"),
-        (("servers", "alpha", "mac"), "services.luks-unlock.servers.alpha.mac"),
-        (
-            ("servers", "alpha", "dropbear_host_key"),
-            "services.luks-unlock.servers.alpha.dropbear_host_key",
-        ),
-        (("servers", "alpha", "lost"), "services.luks-unlock.servers.alpha.lost"),
-        (
-            ("servers", "alpha", "wireguard", "watcher_address"),
-            "services.luks-unlock.servers.alpha.wireguard.watcher_address",
-        ),
-        (("probes", "home", "endpoint"), "services.luks-unlock.probes.home.endpoint"),
-        (
-            ("probes", "home", "watcher_public_key"),
-            "services.luks-unlock.probes.home.watcher_public_key",
-        ),
+        path
+        for path in every_setting(RAW, ())
+        if path[0] not in ("servers", "probes") or len(path) > 2
     ],
+    ids=".".join,
 )
-def test_missing_setting_fails_naming_the_key(raw, path, key):
+def test_missing_setting_fails_naming_the_key(raw, path):
+    key = ".".join(("services.luks-unlock", *path))
     parent = raw
     for part in path[:-1]:
         parent = parent[part]
     del parent[path[-1]]
-    with pytest.raises(LuksUnlockError, match=key.replace(".", r"\.")):
+    with pytest.raises(LuksUnlockError, match=re.escape(key)):
         settings_module.parse(raw)
 
 
@@ -46,8 +40,9 @@ def test_retry_not_shorter_than_window_and_grace_is_refused(raw, field):
     with pytest.raises(LuksUnlockError) as caught:
         settings_module.parse(raw)
     message = str(caught.value)
+    timing = {"window_minutes": 10, "grace_minutes": 5, "retry_seconds": 60, field: 1}
     assert "alpha" in message
-    assert "retry_seconds 60" in message
+    assert all(f"{name} {value}" in message for name, value in timing.items())
 
 
 def test_site_must_name_a_probe(raw):
