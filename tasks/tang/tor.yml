@@ -40,6 +40,7 @@
                   {'src': 'watcher.auth', 'dir': 'watcher'}]) | list }}
   loop_control:
     loop_var: onion
+  when: not ansible_check_mode
 
 - name: "📄 Render the Tang host torrc and its unit"
   ansible.builtin.template:

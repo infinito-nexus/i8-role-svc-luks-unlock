@@ -17,6 +17,7 @@ case "$command" in
             exit 1
         fi
         ;;
+    lost) echo "$LOST_SERVERS" ;;
     mark-announced) ;;
     register-watcher)
         if [ "$last" = "$REVOKED_KEY" ]; then

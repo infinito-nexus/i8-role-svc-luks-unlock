@@ -33,3 +33,11 @@ def test_probe_has_its_rules_before_the_tunnel_starts(deploy):
     deploy.write("state/public/wireguard/public.key", "PUBLIC=")
     deploy.run("home", "probe.yml", fails="luks-unlock-wg.service")
     assert (deploy.root / "etc" / "nftables.conf").exists()
+
+
+def test_check_mode_of_a_probe_reaches_the_end(deploy):
+    deploy.write("lib/wg-up.sh")
+    deploy.write("state/public/wireguard/public.key", "PUBLIC=")
+    deploy.check = True
+    assert deploy.run("home", "probe.yml") == set()
+    assert not list((deploy.root / "etc").iterdir())

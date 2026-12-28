@@ -40,6 +40,7 @@
     src: "{{ LUKS_UNLOCK_VERSION }}"
     path: "{{ LUKS_UNLOCK_CURRENT }}"
     state: link
+    force: "{{ ansible_check_mode }}"
     owner: root
     group: root
 

@@ -5,7 +5,9 @@ case "$1 ${2:-}" in
         test ! -e "$STARTS/$4" || wc --lines <"$STARTS/$4"
         ;;
     show*)
-        echo "LoadState=loaded"
+        state=loaded
+        test -e "$SYSTEMD_DIR/$2" || test "$2" = tangd.socket || state=not-found
+        echo "LoadState=$state"
         echo "ActiveState=active"
         ;;
     daemon-reload*) ;;

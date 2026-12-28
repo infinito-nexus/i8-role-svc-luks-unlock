@@ -58,6 +58,7 @@
     state: started
     enabled: true
     daemon_reload: true
+  when: not ansible_check_mode
 
 - name: "🔍 Look for the watcher key in the initramfs images of this server"
   ansible.builtin.include_tasks: initramfs.yml
