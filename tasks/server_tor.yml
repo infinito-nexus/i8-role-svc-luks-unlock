@@ -36,6 +36,11 @@
   changed_when: false
   failed_when: false
 
+- name: "🔧 Remember whether the program of the key host is too old to answer"
+  ansible.builtin.set_fact:
+    luks_unlock_onion_unknown: >-
+      {{ ansible_check_mode and 'invalid choice' in luks_unlock_watcher_onion.stderr }}
+
 - name: "🔍 Ask the key host which servers are lost when it names no onion"
   ansible.builtin.command:
     argv:
@@ -50,15 +55,15 @@
   check_mode: false
   register: luks_unlock_lost_asked
   changed_when: false
-  when: luks_unlock_watcher_onion.rc != 0
+  when:
+    - luks_unlock_watcher_onion.rc != 0
+    - not luks_unlock_onion_unknown
 
-- name: "🔧 Remember whether this server is lost and what the key host can answer"
+- name: "🔧 Remember whether this server is lost"
   ansible.builtin.set_fact:
     luks_unlock_is_lost: >-
       {{ luks_unlock_lost_asked is not skipped
          and inventory_hostname in (luks_unlock_lost_asked.stdout | from_json) }}
-    luks_unlock_onion_unknown: >-
-      {{ ansible_check_mode and 'invalid choice' in luks_unlock_watcher_onion.stderr }}
 
 - name: "🛑 Stop when the key host has no onion for a server that is not lost"
   ansible.builtin.fail:

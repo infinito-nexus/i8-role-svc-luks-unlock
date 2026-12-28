@@ -57,7 +57,8 @@ first `--check`, and one more after it starts to use Tor or is no longer lost. W
 key host still runs a program that is too old to name an onion, `--check` says so for
 each server that uses Tor and goes on. The list of what would stop also counts a tamper report that the
 watcher could not write into the state file yet. The key host answers with the program
-of its last deploy, so an older one may still leave out such a report.
+of its last deploy, so an older one may still leave out such a report, and it may write
+its state file back in another form with the same content.
 
 ## Key custody
 

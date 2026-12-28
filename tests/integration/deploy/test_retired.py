@@ -66,6 +66,13 @@ def test_a_healthy_server_that_uses_wireguard_now_keeps_its_onion_keys(deploy):
     assert onions_after(deploy, []) == kept
 
 
+def test_a_folder_name_with_a_slash_at_its_end_costs_no_active_server_its_keys(deploy):
+    kept = onion_folders(deploy, "alpha")
+    onion_folders(deploy, "beta")
+    deploy.variables["LUKS_UNLOCK_TOR_DIR"] += "/"
+    assert onions_after(deploy, ["beta"]) == kept
+
+
 def test_the_socket_of_the_tang_package_does_not_listen(deploy):
     assert stopped(deploy, []) == {PACKAGED}
 

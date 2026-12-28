@@ -83,8 +83,11 @@ def test_check_mode_still_stops_when_the_key_host_knows_no_onion(checked):
     assert "Deploy tang once" not in checked("_live.sh", fails=True, check=True)
 
 
-@pytest.mark.parametrize("check", [True, False], ids=["check mode", "deploy"])
-@pytest.mark.parametrize("program", ["_live.sh", "_older.sh"])
+@pytest.mark.parametrize(
+    ("program", "check"),
+    [("_live.sh", True), ("_live.sh", False), ("_older.sh", False)],
+    ids=["check mode", "deploy", "deploy with an older program"],
+)
 def test_server_with_a_lost_mark_keeps_its_sender(deploy, checked, program, check):
     before = target(deploy)
     with state.locked(deploy.root / "state" / "state.json") as data:

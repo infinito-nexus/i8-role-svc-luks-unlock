@@ -8,11 +8,11 @@
 
 - name: "🧹 Delete the onion keys and clients of servers that are lost or gone"
   ansible.builtin.file:
-    path: "{{ onion }}"
+    path: "{{ [LUKS_UNLOCK_TOR_DIR, onion] | path_join }}"
     state: absent
   loop: >-
-    {{ luks_unlock_onions.files | map(attribute='path')
+    {{ luks_unlock_onions.files | map(attribute='path') | map('basename')
        | difference(LUKS_UNLOCK_ACTIVE_SERVERS | product(['tang', 'watcher']) | map('join', '-')
-                    | map('regex_replace', '^', LUKS_UNLOCK_TOR_DIR ~ '/luks-unlock-') | list) }}
+                    | map('regex_replace', '^', 'luks-unlock-') | list) }}
   loop_control:
     loop_var: onion
