@@ -12,6 +12,9 @@ export_files() {
     local code=$?
     echo "$1 $code"
 }
+asked() {
+    systemctl list-units --state=running --plain --no-legend "run-*" | grep --count tangd
+}
 cli deploy-keys --tpm-device /lab/no-tpm >/dev/null
 for answer in /lab/answers/*; do
     cp "$answer" /lab/answer
@@ -19,9 +22,18 @@ for answer in /lab/answers/*; do
     cat /lab/said
 done
 touch /lab/stays-open
-export_files stays-open
+export_files stays-open &
+for _ in $(seq 50); do
+    if [ "$(asked)" -gt 0 ]; then
+        break
+    fi
+    sleep 0.1
+done
+flock --timeout 1 "$state" true && echo "free while Tang runs $(asked)"
+wait
 grep --only-matching "Tang of alpha did not finish" /lab/said
 flock --timeout 5 "$state" echo free
+systemctl list-units --failed --plain --no-legend "run-*"
 rm /lab/answer
 export_files tang
 ls "$exports"

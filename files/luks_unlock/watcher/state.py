@@ -197,6 +197,14 @@ def lost(settings: Settings, data: dict) -> set[str]:
     return flagged(settings) | set(data["lost"])
 
 
+def close_until(data: dict, moment: float) -> None:
+    data["windows"] = {
+        server: entry
+        for server, entry in data["windows"].items()
+        if entry["opened_at"] > moment
+    }
+
+
 def clear_lost(settings: Settings, data: dict, server: str) -> None:
     if server not in settings.servers:
         raise LuksUnlockError(f"Unknown server {server!r}.")

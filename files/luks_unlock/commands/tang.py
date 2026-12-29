@@ -103,8 +103,12 @@ def render_peers(args: argparse.Namespace) -> None:
     print("unchanged" if kept else "changed")
 
 
-def export_configs(args: argparse.Namespace) -> None:
-    paths = export.Paths(_layout(args), args.onions, args.tangd)
+def _exported(
+    args: argparse.Namespace,
+    paths: export.Paths,
+    answers: dict[str, export.Answer],
+    gone: list[str],
+) -> list[str]:
     problems: list[str] = []
     unbuilt: dict[str, str] = {}
     try:
@@ -112,13 +116,17 @@ def export_configs(args: argparse.Namespace) -> None:
             loaded = settings_module.load(args.settings)
             found = state.lost(loaded, data)
             removed, left = keys.take_exports(paths.layout, found)
+            gone += [str(path) for path in removed]
+            missing = export.unasked(paths, set(loaded.servers) - found, answers)
+            if missing:
+                return missing
             problems += left
             try:
-                changed, failed = export.run(loaded, data, found, paths, runner.run)
+                built = export.build(loaded, found, paths, answers, runner.run)
+                changed, failed = export.write(loaded, data, paths, built)
             except export.UnbuiltError as exc:
                 changed, failed, unbuilt = [], {}, exc.failed
             problems += failed.values()
-            gone = [str(path) for path in removed]
             whole = set(loaded.servers) - found - set(failed) - set(unbuilt)
             pending = events.unannounced(data, sorted(whole))
             said = {"changed": changed, "unannounced": pending, "removed": gone}
@@ -129,6 +137,15 @@ def export_configs(args: argparse.Namespace) -> None:
     if unbuilt or problems:
         causes = [*unbuilt.values(), *keys.advised(problems)]
         raise LuksUnlockError(" ".join(causes))
+    return []
+
+
+def export_configs(args: argparse.Namespace) -> None:
+    paths = export.Paths(_layout(args), args.onions, args.tangd)
+    answers: dict[str, export.Answer] = {}
+    gone: list[str] = []
+    while missing := _exported(args, paths, answers, gone):
+        answers |= export.ask(paths, missing, runner.run)
 
 
 def _shown(text: str) -> dict[str, str]:

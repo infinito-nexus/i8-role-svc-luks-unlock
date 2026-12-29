@@ -5,6 +5,7 @@ Description=Site LAN relay of LUKS unlock server {{ server.name }}
 ListenStream={{ probe.relay_address }}:{{ server.tang_port }}
 FreeBind=yes
 ReusePort=yes
+ExecStartPost=-{{ LUKS_UNLOCK_PORT_FREE }} {{ probe.relay_address }}:{{ server.tang_port }} 1
 
 [Install]
 WantedBy=sockets.target

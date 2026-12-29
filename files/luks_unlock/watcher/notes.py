@@ -105,7 +105,7 @@ def renew(state_path: Path, tell: Callable[[list[events.Alarm]], None]) -> None:
     taken: list[events.Alarm] = []
     with state.rewritten(state_path) as data:
         if known is not None:
-            events.close_until(data, known.last_at)
+            state.close_until(data, known.last_at)
         for server in lost:
             taken += events.on_tamper(data, server, time.time()).alarms
     tell(taken)

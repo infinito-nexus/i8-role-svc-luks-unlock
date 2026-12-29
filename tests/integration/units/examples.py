@@ -17,6 +17,7 @@ KEY_HOST_UNITS = (
 def programs(root: Path) -> dict:
     paths = {
         "LUKS_UNLOCK_CLI": root / "luks-unlock",
+        "LUKS_UNLOCK_PORT_FREE": root / "port-free.sh",
         "LUKS_UNLOCK_WG_UP": root / "wg-up.sh",
         "LUKS_UNLOCK_ANNOUNCE": root / "announce-reboot.sh",
     }

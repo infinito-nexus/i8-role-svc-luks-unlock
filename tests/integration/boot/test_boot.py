@@ -20,11 +20,17 @@ START_LIMIT = re.compile(r"\bTimeoutStartSec=\d+")
 NO_JSON = {"cut": '{"payload": "eyJ', "deep": "[" * 100000, "text": "busy\n"}
 
 
+def install_port_free(lab):
+    shutil.copy(REPO / "files" / "port-free.sh", lab)
+    (lab / "port-free.sh").chmod(0o755)
+
+
 def key_host(raw, lab):
     paths = {
         "LUKS_UNLOCK_ETC_DIR": "/lab/etc",
         "LUKS_UNLOCK_STATE_DIR": "/lab/state",
         "LUKS_UNLOCK_CLI": "/lab/lib/current/luks-unlock.sh",
+        "LUKS_UNLOCK_PORT_FREE": "/lab/port-free.sh",
         "LUKS_UNLOCK_WG_UP": "/lab/wg_fake.sh",
         "LUKS_UNLOCK_TOR_USER": "nobody",
     }
@@ -35,6 +41,7 @@ def key_host(raw, lab):
     (lab / "etc" / "settings.json").write_text(json.dumps(raw))
     state.init(lab / "state" / "state.json")
     shutil.copy(HERE / "wg_fake.sh", lab)
+    install_port_free(lab)
     shutil.copytree(REPO / "files", lab / "lib" / "current")
     (lab / "lib" / "current" / "luks-unlock.sh").chmod(0o755)
     del files["luks-unlock-tor.service"]
@@ -111,7 +118,8 @@ def test_export_that_gets_text_for_an_advertisement_ends_and_names_the_server(
     export.write_text(RUN_LIMIT.sub("RuntimeMaxSec=3", export.read_text()))
     said = "luks-unlock: Tang of alpha answered no JSON."
     refused = [line for name in NO_JSON for line in (f"{name} 1", said)]
-    ended = ["stays-open 1", "Tang of alpha did not finish", "free"]
+    ended = ["free while Tang runs 1", "stays-open 1"]
+    ended += ["Tang of alpha did not finish", "free"]
     rest = ["tang 0", "alpha.adv.jws", "alpha.transport.json"]
     assert boot(text_for_tang, "export_text.sh") == refused + ended + rest
 
@@ -148,15 +156,39 @@ def test_tunnel_comes_up_behind_its_rules_when_the_name_server_answers_late(
     assert boot(wanted, "late_dns.sh") == ["active", "table inet luks_unlock"]
 
 
-def test_relay_can_be_restarted_after_it_was_used(boot, raw):
-    files = examples.probe(raw)
-    wanted = {name: text for name, text in files.items() if "relay" in name}
-    assert boot(wanted, "relay.sh") == ["active", "active", "reachable"]
+def relay(raw, lab):
+    install_port_free(lab)
+    files = examples.probe(raw, LUKS_UNLOCK_PORT_FREE="/lab/port-free.sh")
+    return {name: text for name, text in files.items() if "relay" in name}
 
 
-def test_relay_can_be_restarted_while_a_process_still_holds_its_old_socket(boot, raw):
-    files = examples.probe(raw)
-    wanted = {name: text for name, text in files.items() if "relay" in name}
-    holds = "Sockets=luks-unlock-relay-alpha.socket\nExecStart=/usr/bin/sleep infinity"
-    wanted["holder.service"] = f"[Service]\n{holds}\n"
-    assert boot(wanted, "held_socket.sh") == ["active", "active", "reachable"]
+def holder(unit):
+    return f"[Service]\nSockets={unit}\nExecStart=/usr/bin/sleep infinity\n"
+
+
+def test_relay_can_be_restarted_after_it_was_used(boot, raw, tmp_path):
+    assert boot(relay(raw, tmp_path), "relay.sh") == ["active", "active", "reachable"]
+
+
+def test_relay_can_be_restarted_while_a_process_still_holds_its_old_socket(
+    boot, raw, tmp_path
+):
+    files = relay(raw, tmp_path)
+    files["holder.service"] = holder("luks-unlock-relay-alpha.socket")
+    assert boot(files, "held_socket.sh") == ["active", "active", "reachable"]
+
+
+def test_no_connection_lands_on_an_old_socket_and_a_foreign_one_stops_the_start(
+    boot, needs, raw, tmp_path
+):
+    needs("jose", "ss")
+    raw["tang"]["watcher_max_pending"] = 64
+    files = key_host(raw, tmp_path) | relay(raw, tmp_path)
+    files["luks-unlock-tang-alpha@.service"] += "".join(tang_keys(tmp_path))
+    files["holder@.service"] = holder("luks-unlock-%i.socket")
+    shutil.copy(HERE / "ask.sh", tmp_path)
+    tmp_path.chmod(0o755)
+    names = ("tang-alpha", "relay-alpha", "watcher")
+    answered = [f"{name} active, answers: 20" for name in names]
+    foreign = ["failed", "foreign listener left alone"]
+    assert boot(files, "old_socket.sh") == answered + foreign

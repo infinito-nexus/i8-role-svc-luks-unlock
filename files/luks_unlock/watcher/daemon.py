@@ -27,6 +27,10 @@ from luks_unlock.watcher import (
 TICK_SECONDS = 1
 FIRST_SOCKET = 3
 DESCRIPTORS_EXHAUSTED = (errno.EMFILE, errno.ENFILE)
+LOGGED = {
+    journal.REFUSED_EVENT: events.on_refused,
+    journal.MISUSED_EVENT: events.on_misused,
+}
 
 
 @dataclass(frozen=True)
@@ -67,8 +71,8 @@ def route_of(listener: Listener, peer: tuple | str) -> channel.Route:
 
 
 def _happened(ctx: dispatch.Context, event: journal.Event, runner: Runner) -> None:
-    if event.kind == journal.REFUSED_EVENT:
-        outcome = events.on_refused(event.server, event.source, event.at)
+    if event.kind in LOGGED:
+        outcome = LOGGED[event.kind](event.server, event.source, event.at)
     else:
         try:
             with state.locked(ctx.state_path) as data:

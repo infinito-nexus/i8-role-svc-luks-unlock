@@ -1,5 +1,6 @@
 import errno
 import json
+import re
 import selectors
 import subprocess
 import sys
@@ -216,3 +217,12 @@ def test_an_answer_of_tang_that_journalctl_does_not_print_counts_as_served(messa
 def test_refused_request_names_its_server_its_source_and_its_time():
     event = journal.Event(journal.REFUSED_EVENT, "beta", "10.77.1.11", AT)
     assert journal.classify(entry(BETA, "kernel")) == event
+
+
+def test_transport_key_at_the_watcher_port_raises_an_alarm_of_its_own(watcher):
+    watcher.log("boot-1", f"{journal.misuse_prefix('alpha')}IN=wg-luks SRC=10.77.1.10")
+    assert watcher.alarms_of_one_run() == 1
+    (told,) = watcher.runner.commands("systemctl", "start")
+    assert "server=alpha" in told[-1]
+    assert "transport-key-used-at-the-watcher-port-from-10.77.1.10" in told[-1]
+    assert not re.search("recovery|refused|closed-path", told[-1])

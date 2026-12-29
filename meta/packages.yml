@@ -1,6 +1,7 @@
 ---
 luks-unlock-tang:
   Archlinux:
+    - iproute2
     - jose
     - nftables
     - openssl
@@ -8,6 +9,7 @@ luks-unlock-tang:
     - tang
     - wireguard-tools
   Debian:
+    - iproute2
     - jose
     - nftables
     - openssl
@@ -31,11 +33,13 @@ luks-unlock-probe:
   batch: false
 luks-unlock-server:
   Archlinux:
+    - iproute2
     - nftables
     - openssl
     - python
     - wireguard-tools
   Debian:
+    - iproute2
     - nftables
     - openssl
     - python3

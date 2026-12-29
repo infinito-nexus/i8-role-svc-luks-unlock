@@ -129,10 +129,20 @@ alarm names the address it came from. The ways in are the Tang port as seen from
 the tunnel and, for a server with Tor, the same port as seen from its onion and
 from any other account of the Tang host.
 
-`nft list table inet luks_unlock` counts the refused requests since the rules
-were last loaded; the hour of an alarm starts anew with them too. It leaves out
-a server or probe that tries a port its tunnel address has no use for: such a
-packet is dropped without a trace.
+An alarm with the words `transport key used at the watcher port` is no refused
+recovery request. With WireGuard the initramfs of a server has a key for the Tang
+port alone, and somebody tried the watcher port with it, which it never does. The
+firewall dropped the try and no window opened; the alarm comes at most once an hour
+per server. When it was no test of yours, take the key for copied: set `lost` for
+the server and deploy, which cuts the key off and leaves the disk its passphrase
+only. Find out who had the server or its disk in hand or was root on it, and install
+it anew when you cannot tell. Then unset `lost`, deploy, copy the files it names to
+the server and bind every disk again.
+
+`nft list table inet luks_unlock` counts the refused requests and these tries since
+the rules were last loaded; the hour of an alarm starts anew with them too. It
+leaves out a server or probe that tries any other port its tunnel address has no use
+for: such a packet is dropped without a trace.
 
 A state file that is damaged or cannot be written closes every window, and none
 opens until the file is in order. When it only cannot be read for a moment, the
@@ -151,8 +161,8 @@ After a restart the watcher reads the journal from where it stopped, so a key
 that Tang handed out in between still raises its alarm.
 
 A watcher that ends ten times within two minutes raises an alarm and stays down.
-Until it runs again no window opens, no refused request or handed out key raises
-an alarm, and its port is free. Look first who listens there
+Until it runs again no window opens, no refused request, misused transport key or
+handed out key raises an alarm, and its port is free. Look first who listens there
 (`ss --listening --tcp --processes`), then start it again:
 
 ```sh

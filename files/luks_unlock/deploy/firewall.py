@@ -43,6 +43,8 @@ def rules(settings: Settings) -> dict:
                 "name": server.name,
                 "tang_port": server.tang_port,
                 "log_prefix": journal.log_prefix(server.name),
+                "misuse_prefix": journal.misuse_prefix(server.name),
+                "transport_address": server.transport_address,
                 "peers": _peers(settings, server),
                 "onion": server.transport == "tor",
             }
