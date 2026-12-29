@@ -4,6 +4,7 @@ import shutil
 import time
 from pathlib import Path
 
+import pytest
 from luks_unlock.deploy import keygen
 from luks_unlock.policy import window
 from luks_unlock.runner import run
@@ -16,6 +17,7 @@ HERE = Path(__file__).parent
 CREDENTIAL = re.compile(r"^LoadCredentialEncrypted=.*\n", re.MULTILINE)
 RUN_LIMIT = re.compile(r"\bRuntimeMaxSec=\d+")
 START_LIMIT = re.compile(r"\bTimeoutStartSec=\d+")
+NO_JSON = {"cut": '{"payload": "eyJ', "deep": "[" * 100000, "text": "busy\n"}
 
 
 def key_host(raw, lab):
@@ -75,6 +77,45 @@ def test_every_answer_of_tang_is_handled_once_and_a_silent_connection_ends(
     assert boot(files, "tang.sh") == ["1", "2", "curl 52"]
 
 
+@pytest.fixture
+def text_for_tang(raw, tmp_path):
+    del raw["servers"]["beta"]
+    files = key_host(raw, tmp_path)
+    open_alpha(tmp_path)
+    shutil.copy(HERE / "tang_text.sh", tmp_path / "tangd")
+    (tmp_path / "answers").mkdir()
+    for name, text in NO_JSON.items():
+        (tmp_path / "answers" / name).write_text(text)
+    tmp_path.chmod(0o755)
+    return files
+
+
+def test_unlock_that_gets_text_for_a_key_ends_and_the_next_one_opens(
+    boot, needs, text_for_tang, tmp_path
+):
+    needs("clevis", "jose")
+    tang = "luks-unlock-tang-alpha@.service"
+    unit = RUN_LIMIT.sub("RuntimeMaxSec=5", text_for_tang[tang])
+    unit = re.sub(r"ExecStart=\S+", "ExecStart=/lab/tangd", unit)
+    text_for_tang[tang] = unit + "".join(tang_keys(tmp_path))
+    refused = [f"{name} 1" for name in (*NO_JSON, "stays-open")]
+    rest = ["opened", "tang 0", "1", "active", "active"]
+    assert boot(text_for_tang, "unlock_text.sh") == refused + rest
+
+
+def test_export_that_gets_text_for_an_advertisement_ends_and_names_the_server(
+    boot, needs, text_for_tang, tmp_path
+):
+    needs("jose", "systemd-creds", "wg")
+    export = tmp_path / "lib" / "current" / "luks_unlock" / "deploy" / "export.py"
+    export.write_text(RUN_LIMIT.sub("RuntimeMaxSec=3", export.read_text()))
+    said = "luks-unlock: Tang of alpha answered no JSON."
+    refused = [line for name in NO_JSON for line in (f"{name} 1", said)]
+    ended = ["stays-open 1", "Tang of alpha did not finish", "free"]
+    rest = ["tang 0", "alpha.adv.jws", "alpha.transport.json"]
+    assert boot(text_for_tang, "export_text.sh") == refused + ended + rest
+
+
 def test_watcher_that_ends_at_every_start_raises_an_alarm(boot, raw, tmp_path):
     files = key_host(raw, tmp_path)
     (tmp_path / "etc" / "settings.json").write_text("{}")
@@ -111,3 +152,11 @@ def test_relay_can_be_restarted_after_it_was_used(boot, raw):
     files = examples.probe(raw)
     wanted = {name: text for name, text in files.items() if "relay" in name}
     assert boot(wanted, "relay.sh") == ["active", "active", "reachable"]
+
+
+def test_relay_can_be_restarted_while_a_process_still_holds_its_old_socket(boot, raw):
+    files = examples.probe(raw)
+    wanted = {name: text for name, text in files.items() if "relay" in name}
+    holds = "Sockets=luks-unlock-relay-alpha.socket\nExecStart=/usr/bin/sleep infinity"
+    wanted["holder.service"] = f"[Service]\n{holds}\n"
+    assert boot(wanted, "held_socket.sh") == ["active", "active", "reachable"]

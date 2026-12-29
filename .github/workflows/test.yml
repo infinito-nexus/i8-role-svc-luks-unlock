@@ -56,16 +56,34 @@ jobs:
   programs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: boot
+            tests: >-
+              tests/integration/boot tests/integration/keys tests/integration/ssh
+              tests/integration/units tests/integration/deploy/test_interrupted.py
+              tests/integration/deploy/test_retired.py
+              tests/integration/deploy/test_senders.py
+          - part: key-host
+            tests: >-
+              tests/integration/deploy/test_images.py
+              tests/integration/deploy/test_key_host.py
+              tests/integration/deploy/test_links.py
+          - part: library
+            tests: >-
+              tests/integration/deploy/test_library.py
+              tests/integration/deploy/test_restarts.py
     steps:
       - *checkout
       - *python
       - run: >-
-          sudo apt-get update && sudo apt-get install -y nftables tor tang jose wireguard-tools
+          sudo apt-get update && sudo apt-get install -y nftables tor tang jose clevis wireguard-tools
           openssl dropbear-bin openssh-client openssh-server systemd-container
       - *pytest
       - run: >-
-          sudo "$(which python)" -m pytest tests/integration --ignore tests/integration/nft
-          -v --no-skips
+          sudo "$(which python)" -m pytest ${{ matrix.tests }} -v --no-skips
 
   machines:
     runs-on: ubuntu-24.04

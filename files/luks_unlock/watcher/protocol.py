@@ -97,7 +97,7 @@ def send(target: Target, kind: str, payload: dict) -> None:
         ) from exc
     try:
         reply = json.loads(answer)
-    except ValueError as exc:
+    except (RecursionError, ValueError) as exc:
         raise LuksUnlockError("The watcher sent no JSON answer.") from exc
     if not isinstance(reply, dict) or "ok" not in reply or reply["ok"] is not True:
         raise LuksUnlockError(f"The watcher refused the {kind} report.")

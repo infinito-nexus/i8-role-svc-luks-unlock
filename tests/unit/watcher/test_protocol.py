@@ -1,11 +1,21 @@
+import io
 import json
 import socket
 import struct
 import threading
+from dataclasses import asdict
 
 import pytest
+from luks_unlock import cli
 from luks_unlock.errors import LuksUnlockError
 from luks_unlock.watcher import protocol
+
+NO_JSON = {
+    "cut": b'{"ok": tr',
+    "deep": b"[" * 60000 + b"\n",
+    "nothing": b"",
+    "text": b"busy\n",
+}
 
 
 def serve_once(listener, answer, handshake):
@@ -73,6 +83,20 @@ def test_refusal_from_the_watcher_fails_the_sender(watcher):
     _, thread = serve_once(listener, b'{"ok": false, "error": "no"}\n', plain)
     with pytest.raises(LuksUnlockError, match="refused"):
         protocol.send(target, "reboot", {})
+    thread.join(5)
+
+
+@pytest.mark.parametrize("name", NO_JSON)
+def test_server_that_gets_text_for_an_answer_says_so_in_one_line(
+    tmp_path, monkeypatch, capsys, watcher, name
+):
+    listener, target = watcher
+    _, thread = serve_once(listener, NO_JSON[name], plain)
+    path = tmp_path / "target.json"
+    path.write_text(json.dumps(asdict(target)))
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"{}")))
+    assert cli.main(["send", "tamper", "--target", str(path)]) == 1
+    assert capsys.readouterr().err == "luks-unlock: The watcher sent no JSON answer.\n"
     thread.join(5)
 
 

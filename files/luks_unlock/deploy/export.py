@@ -69,14 +69,21 @@ def advertisement(paths: Paths, server: str, runner: keygen.Runner) -> bytes:
     if not credentials:
         raise LuksUnlockError(f"Tang keys of {server} are missing; run the deploy.")
     argv = ["systemd-run", "--quiet", "--wait", "--pipe", "-p", "DynamicUser=yes"]
+    argv += ["-p", "RuntimeMaxSec=30"]
     for path in credentials:
         argv += ["-p", f"LoadCredentialEncrypted={path.name[:-5]}:{path}"]
     argv += ["/bin/sh", "-c", f'exec {paths.tangd} "$CREDENTIALS_DIRECTORY"']
-    response = runner(argv, ADV_REQUEST)
+    try:
+        response = runner(argv, ADV_REQUEST)
+    except LuksUnlockError as exc:
+        raise LuksUnlockError(f"Tang of {server} did not finish: {exc}") from exc
     head, _, body = response.partition(b"\r\n\r\n")
     if head.split(b"\r\n")[0].split()[1:2] != [b"200"]:
         raise LuksUnlockError(f"Tang of {server} answered no advertisement.")
-    document = json.loads(body)
+    try:
+        document = json.loads(body)
+    except (RecursionError, ValueError) as exc:
+        raise LuksUnlockError(f"Tang of {server} answered no JSON.") from exc
     if not isinstance(document, dict) or "payload" not in document:
         raise LuksUnlockError(f"Tang of {server} answered no signed advertisement.")
     return body
