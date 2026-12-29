@@ -6,6 +6,7 @@ Requires=luks-unlock-firewall.service
 [Socket]
 ListenStream={{ luks_unlock_settings.tang.address }}:{{ server.tang_port }}
 FreeBind=yes
+ExecStartPre=-{{ LUKS_UNLOCK_PORT_FREE }} {{ luks_unlock_settings.tang.address }}:{{ server.tang_port }} 0
 Accept=yes
 
 [Install]

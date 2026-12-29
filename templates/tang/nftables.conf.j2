@@ -10,6 +10,10 @@ table inet luks_unlock {
     chain input {
         type filter hook input priority filter - 10; policy accept;
         ip daddr {{ luks_unlock_settings.tang.address }} tcp dport {{ luks_unlock_settings.tang.watcher_port }} iifname != "{{ LUKS_UNLOCK_WG_INTERFACE }}" drop
+{% for server in ruleset.servers if server.transport_address %}
+        iifname "{{ LUKS_UNLOCK_WG_INTERFACE }}" ip saddr {{ server.transport_address }} tcp dport {{ luks_unlock_settings.tang.watcher_port }} {{ alarm }} "{{ server.misuse_prefix }}"
+        iifname "{{ LUKS_UNLOCK_WG_INTERFACE }}" ip saddr {{ server.transport_address }} tcp dport {{ luks_unlock_settings.tang.watcher_port }} counter drop
+{% endfor %}
 {% for server in ruleset.servers %}
 {% for peer in server.peers %}
         ip saddr {{ peer.address }} meta l4proto != tcp drop

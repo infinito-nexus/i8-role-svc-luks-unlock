@@ -170,14 +170,6 @@ def on_tamper(data: dict, server: str, now: float) -> Outcome:
     return result
 
 
-def close_until(data: dict, moment: float) -> None:
-    data["windows"] = {
-        server: entry
-        for server, entry in data["windows"].items()
-        if entry["opened_at"] > moment
-    }
-
-
 def on_failed_update(server: str, payload: dict, now: float) -> Outcome:
     detail = ", ".join(str(path) for path in payload["paths"])
     return outcome([Alarm(server, f"failed-update report: {detail}", now)])
@@ -228,6 +220,14 @@ def on_refused(server: str, source: str | None, now: float) -> Outcome:
     reason = (
         f"recovery request from {source} on a closed path refused; "
         "further ones to that port raise no alarm for an hour"
+    )
+    return outcome([Alarm(server, reason, now)])
+
+
+def on_misused(server: str, source: str | None, now: float) -> Outcome:
+    reason = (
+        f"transport key used at the watcher port from {source}, where the initramfs "
+        "never connects; further tries there raise no alarm for an hour"
     )
     return outcome([Alarm(server, reason, now)])
 

@@ -12,6 +12,7 @@ ListenStream={{ [LUKS_UNLOCK_CHANNEL_DIR, server.name] | path_join }}
 SocketUser={{ LUKS_UNLOCK_TOR_USER }}
 SocketMode=0600
 FreeBind=yes
+ExecStartPre=-{{ LUKS_UNLOCK_PORT_FREE }} {{ luks_unlock_settings.tang.address }}:{{ luks_unlock_settings.tang.watcher_port }} 0
 
 [Install]
 WantedBy=sockets.target

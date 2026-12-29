@@ -23,11 +23,13 @@ TANG_UNIT = re.compile(r"luks-unlock-tang-(?P<server>[a-z0-9-]+)@[^ ]*\.service"
 # Exception: Tang takes the method DESCRIBE for a POST and logs it as (null), and it
 # answers /rec/, //rec// and /rec-kem/ with a key. Only these two answers hold none.
 SERVED = re.compile(r"(?!(\S+ )?GET /+(adv|version)\b).* => 200\b")
-REFUSED = re.compile(
-    r"\bluks-unlock-refused-(?P<server>[a-z0-9-]+): .*?\bSRC=(?P<source>\S+)"
-)
 SERVED_EVENT = "served"
 REFUSED_EVENT = "refused"
+MISUSED_EVENT = "misused"
+LOGGED = re.compile(
+    rf"\bluks-unlock-(?P<kind>{REFUSED_EVENT}|{MISUSED_EVENT})"
+    r"-(?P<server>[a-z0-9-]+): .*?\bSRC=(?P<source>\S+)"
+)
 CHUNK_BYTES = 4096
 
 
@@ -54,9 +56,8 @@ def classify(entry: dict) -> Event | None:
     message = entry["MESSAGE"]
     at = int(entry["__REALTIME_TIMESTAMP"]) / 1_000_000
     if entry["_TRANSPORT"] == "kernel":
-        found = REFUSED.search(str(message))
-        names = found.group("server", "source") if found else ()
-        return Event(REFUSED_EVENT, *names, at) if names else None
+        found = LOGGED.search(str(message))
+        return Event(*found.group("kind", "server", "source"), at) if found else None
     if "_SYSTEMD_UNIT" not in entry:
         return None
     found = TANG_UNIT.fullmatch(entry["_SYSTEMD_UNIT"])
@@ -68,7 +69,11 @@ def classify(entry: dict) -> Event | None:
 
 
 def log_prefix(server: str) -> str:
-    return f"luks-unlock-refused-{server}: "
+    return f"luks-unlock-{REFUSED_EVENT}-{server}: "
+
+
+def misuse_prefix(server: str) -> str:
+    return f"luks-unlock-{MISUSED_EVENT}-{server}: "
 
 
 def follow() -> Follower:

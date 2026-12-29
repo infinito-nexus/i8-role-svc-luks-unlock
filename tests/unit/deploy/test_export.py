@@ -23,8 +23,14 @@ def paths(settings, tmp_path, runner):
     return export.Paths(layout, tmp_path / "tor", "/usr/libexec/tangd")
 
 
+def run(settings, data, lost, paths, runner):
+    answers = export.ask(paths, sorted(set(settings.servers) - lost), runner)
+    built = export.build(settings, lost, paths, answers, runner)
+    return export.write(settings, data, paths, built)
+
+
 def test_export_writes_private_configs_and_advertisements(settings, data, paths):
-    done = export.run(settings, data, set(), paths, FakeRunner())
+    done = run(settings, data, set(), paths, FakeRunner())
     assert done == (["alpha", "beta"], {})
     config = paths.layout.exports / "alpha.transport.json"
     assert stat.S_IMODE(config.stat().st_mode) == 0o600
@@ -35,18 +41,18 @@ def test_export_writes_private_configs_and_advertisements(settings, data, paths)
 
 
 def test_unchanged_export_is_not_listed_again(settings, data, paths):
-    export.run(settings, data, set(), paths, FakeRunner())
-    assert export.run(settings, data, set(), paths, FakeRunner()) == ([], {})
+    run(settings, data, set(), paths, FakeRunner())
+    assert run(settings, data, set(), paths, FakeRunner()) == ([], {})
 
 
 def test_lost_server_gets_no_export(settings, data, paths):
-    done = export.run(settings, data, {"alpha"}, paths, FakeRunner())
+    done = run(settings, data, {"alpha"}, paths, FakeRunner())
     assert done == (["beta"], {})
     assert not (paths.layout.exports / "alpha.transport.json").exists()
 
 
 def test_exported_files_of_the_lost_server_go_and_no_others(settings, data, paths):
-    export.run(settings, data, set(), paths, FakeRunner())
+    run(settings, data, set(), paths, FakeRunner())
     keys.take_exports(paths.layout, {"alpha"})
     left = {path.name for path in paths.layout.exports.iterdir()}
     assert left == {"beta.transport.json", "beta.adv.jws"}
@@ -67,7 +73,7 @@ def test_endpoint_with_a_name_stops_no_kill_switch(raw, data, paths, tmp_path):
     settings = settings_module.parse(raw)
     keys.deploy(paths.layout, settings, {"alpha"}, tmp_path, FakeRunner())
     assert paths.layout.held("alpha") == []
-    done = export.run(settings, data, {"alpha"}, paths, FakeRunner())
+    done = run(settings, data, {"alpha"}, paths, FakeRunner())
     assert done == (["beta"], {})
 
 
@@ -76,7 +82,7 @@ def test_missing_onion_hostname_names_the_server_and_nothing_is_exported(
 ):
     (paths.onions / "luks-unlock-beta-tang" / "hostname").unlink()
     with pytest.raises(LuksUnlockError, match="beta"):
-        export.run(settings, data, set(), paths, FakeRunner())
+        run(settings, data, set(), paths, FakeRunner())
     assert not paths.layout.exports.exists()
 
 
@@ -115,4 +121,4 @@ def test_tang_without_advertisement_fails(settings, data, paths):
         return fake(argv, stdin)
 
     with pytest.raises(LuksUnlockError, match="advertisement"):
-        export.run(settings, data, set(), paths, call)
+        run(settings, data, set(), paths, call)

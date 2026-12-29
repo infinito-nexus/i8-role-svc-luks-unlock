@@ -27,6 +27,12 @@ class Paths:
     tangd: str
 
 
+@dataclass(frozen=True)
+class Answer:
+    keys: list[Path]
+    signed: bytes | LuksUnlockError
+
+
 def write_private(target: Path, content: bytes) -> None:
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     storage.save(target, content, storage.PRIVATE)
@@ -64,15 +70,20 @@ def _section(
     }
 
 
-def advertisement(paths: Paths, server: str, runner: keygen.Runner) -> bytes:
-    credentials = sorted(paths.layout.tang(server).glob("*.jwk.cred"))
+def _credentials(paths: Paths, server: str) -> list[Path]:
+    return sorted(paths.layout.tang(server).glob("*.jwk.cred"))
+
+
+def advertisement(
+    credentials: list[Path], server: str, tangd: str, runner: keygen.Runner
+) -> bytes:
     if not credentials:
         raise LuksUnlockError(f"Tang keys of {server} are missing; run the deploy.")
-    argv = ["systemd-run", "--quiet", "--wait", "--pipe", "-p", "DynamicUser=yes"]
-    argv += ["-p", "RuntimeMaxSec=30"]
+    argv = ["systemd-run", "--quiet", "--wait", "--pipe", "--collect"]
+    argv += ["-p", "DynamicUser=yes", "-p", "RuntimeMaxSec=30"]
     for path in credentials:
         argv += ["-p", f"LoadCredentialEncrypted={path.name[:-5]}:{path}"]
-    argv += ["/bin/sh", "-c", f'exec {paths.tangd} "$CREDENTIALS_DIRECTORY"']
+    argv += ["/bin/sh", "-c", f'exec {tangd} "$CREDENTIALS_DIRECTORY"']
     try:
         response = runner(argv, ADV_REQUEST)
     except LuksUnlockError as exc:
@@ -89,35 +100,63 @@ def advertisement(paths: Paths, server: str, runner: keygen.Runner) -> bytes:
     return body
 
 
-def _built(
+def unasked(paths: Paths, servers: set[str], answers: dict[str, Answer]) -> list[str]:
+    return [
+        server
+        for server in sorted(servers)
+        if server not in answers or answers[server].keys != _credentials(paths, server)
+    ]
+
+
+def ask(paths: Paths, servers: list[str], runner: keygen.Runner) -> dict[str, Answer]:
+    answers = {}
+    for server in servers:
+        held = _credentials(paths, server)
+        try:
+            signed = advertisement(held, server, paths.tangd, runner)
+        except LuksUnlockError as exc:
+            signed = exc
+        answers[server] = Answer(held, signed)
+    return answers
+
+
+def _config(
     settings: Settings, server: str, paths: Paths, runner: keygen.Runner
-) -> tuple[bytes, bytes]:
+) -> bytes:
     try:
         section = _section(settings, server, paths, runner)
-        config = transport.build(settings, server, section)
-        return config, advertisement(paths, server, runner)
+        return transport.build(settings, server, section)
     except (OSError, ValueError) as exc:
         raise LuksUnlockError(f"Files of {server} cannot be built: {exc}.") from exc
 
 
-def _all_built(
-    settings: Settings, lost: set[str], paths: Paths, runner: keygen.Runner
+def build(
+    settings: Settings,
+    lost: set[str],
+    paths: Paths,
+    answers: dict[str, Answer],
+    runner: keygen.Runner,
 ) -> dict[str, tuple[bytes, bytes]]:
     built, failed = {}, {}
     for server in sorted(set(settings.servers) - lost):
+        signed = answers[server].signed
         try:
-            built[server] = _built(settings, server, paths, runner)
+            config = _config(settings, server, paths, runner)
         except LuksUnlockError as exc:
             failed[server] = str(exc)
+            continue
+        if isinstance(signed, LuksUnlockError):
+            failed[server] = str(signed)
+        else:
+            built[server] = config, signed
     if failed:
         raise UnbuiltError(failed)
     return built
 
 
-def run(
-    settings: Settings, data: dict, lost: set[str], paths: Paths, runner: keygen.Runner
+def write(
+    settings: Settings, data: dict, paths: Paths, built: dict[str, tuple[bytes, bytes]]
 ) -> tuple[list[str], dict[str, str]]:
-    built = _all_built(settings, lost, paths, runner)
     changed, failed = [], {}
     for server, (content, signed) in built.items():
         try:

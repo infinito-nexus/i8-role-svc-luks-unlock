@@ -1,0 +1,11 @@
+table inet proof {
+    chain arrived {
+        type filter hook prerouting priority raw; policy accept;
+        tcp dport 7400 counter
+    }
+
+    chain passed {
+        type filter hook input priority filter; policy accept;
+        tcp dport 7400 counter
+    }
+}

@@ -31,6 +31,7 @@ LUKS_UNLOCK_TICK_INTERVAL: "30s"
 LUKS_UNLOCK_EXPORT_DIR: "{{ [LUKS_UNLOCK_STATE_DIR, 'export'] | path_join }}"
 LUKS_UNLOCK_WG_INTERFACE: "wg-luks"
 LUKS_UNLOCK_WG_UP: "{{ [LUKS_UNLOCK_LIB_DIR, 'wg-up.sh'] | path_join }}"
+LUKS_UNLOCK_PORT_FREE: "{{ [LUKS_UNLOCK_LIB_DIR, 'port-free.sh'] | path_join }}"
 LUKS_UNLOCK_UNIT_STARTED: "{{ [LUKS_UNLOCK_LIB_DIR, 'unit-started.sh'] | path_join }}"
 # Exception: a restart of the firewall also closes every socket that requires it, and
 # another account could take the tunnel port of the watcher before it is held again.
